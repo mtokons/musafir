@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Musafir — Cook Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Noto+Sans+Bengali:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/style.css" />
+</head>
+<body>
+  <div id="app-header"></div>
+
+  <!-- LOGIN -->
+  <section class="container auth-wrap" id="loginView">
+    <div class="auth-card">
+      <div class="lock">🔐</div>
+      <div style="text-align:center;margin-bottom:1.2rem">
+        <h2 data-i18n="cook_login_t">রাঁধুনি সুরক্ষিত লগইন</h2>
+        <p style="color:var(--muted)" data-i18n="cook_login_s">যাচাইকৃত কমিউনিটি রাঁধুনিদের জন্য এনক্রিপ্টেড অ্যাক্সেস।</p>
+      </div>
+      <form onsubmit="return doLogin(event)">
+        <div class="field">
+          <label data-i18n="fld_cookid">রাঁধুনি আইডি</label>
+          <input required value="CK-207" data-i18n-ph="fld_cookid" />
+        </div>
+        <div class="field">
+          <label data-i18n="fld_pass">পাসওয়ার্ড</label>
+          <input required type="password" value="demo123" />
+        </div>
+        <button class="btn btn-primary btn-block" type="submit" data-i18n="login_btn">সুরক্ষিত প্রবেশ</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- DASHBOARD -->
+  <section class="section" id="dashView" style="display:none">
+    <div class="container">
+      <div class="panel-hero">
+        <div>
+          <h1 data-i18n="cook_dash_t">রাঁধুনি ড্যাশবোর্ড</h1>
+          <p data-i18n="cook_dash_s">আপনার পরিচয় গোপন — সব কিছু মুসাফির ব্র্যান্ডের অধীনে।</p>
+        </div>
+        <div style="background:rgba(255,255,255,.12);padding:.6rem 1rem;border-radius:12px;font-weight:700">🔒 CK-207</div>
+      </div>
+
+      <div class="stat-row">
+        <div class="stat"><div class="ic">📦</div><div class="k">7</div><div class="l" data-i18n="stat_today">আজকের অর্ডার</div></div>
+        <div class="stat"><div class="ic">💰</div><div class="k">€54</div><div class="l" data-i18n="stat_earn">আজকের আয়</div></div>
+        <div class="stat"><div class="ic">⭐</div><div class="k">4.8</div><div class="l" data-i18n="stat_rating">গড় রেটিং</div></div>
+        <div class="stat"><div class="ic">🍲</div><div class="k" id="dishCount">2</div><div class="l" data-i18n="stat_dishes">সক্রিয় খাবার</div></div>
+      </div>
+
+      <div class="two-col">
+        <!-- Submission form -->
+        <div class="panel">
+          <div class="panel-title"><h2 data-i18n="submit_menu">আজকের মেনু জমা দিন</h2></div>
+          <div class="panel-pad">
+            <form onsubmit="return submitDish(event)">
+              <div class="field">
+                <label data-i18n="fld_dish">খাবারের নাম</label>
+                <input required id="dName" placeholder="যেমন: কালা ভুনা" />
+              </div>
+              <div class="field">
+                <label data-i18n="fld_desc">বিবরণ</label>
+                <textarea rows="2" id="dDesc" placeholder="সংক্ষিপ্ত বিবরণ..."></textarea>
+              </div>
+              <div class="field">
+                <label data-i18n="fld_dish_city">শহর (কোথায় ডেলিভারি/পিকআপ হবে)</label>
+                <select id="dCity"></select>
+              </div>
+              <div class="grid-2">
+                <div class="field"><label data-i18n="fld_qty">পরিমাণ</label><input required type="number" id="dQty" value="10" min="1" /></div>
+                <div class="field"><label data-i18n="fld_price">মূল্য (€)</label><input required type="number" step="0.5" id="dPrice" value="8.5" min="0.5" /></div>
+              </div>
+              <div class="field">
+                <label data-i18n="upload_t">খাঁটি ছবি আপলোড করুন</label>
+                <div class="dropzone" onclick="document.getElementById('photoInput').click()">
+                  <div class="big">📸</div>
+                  <div data-i18n="upload_s">লাইভ ক্যামেরা বা সম্পাদনাবিহীন ফাইল — স্টক ফটো গ্রহণযোগ্য নয়।</div>
+                  <img id="preview" class="preview-img" style="display:none" />
+                </div>
+                <input id="photoInput" type="file" accept="image/*" capture="environment" style="display:none" onchange="previewPhoto(event)" />
+              </div>
+              <div class="anon-note" style="margin-bottom:1rem">
+                🔒 <span data-i18n="anon_reminder">সব যোগাযোগ ও রেটিং মুসাফির ব্র্যান্ড ইন্টারফেসের মাধ্যমে প্রবাহিত হয়।</span>
+              </div>
+              <button class="btn btn-primary btn-block" type="submit" data-i18n="fld_submit">জমা দিন</button>
+            </form>
+          </div>
+        </div>
+
+        <!-- My menu list -->
+        <div class="panel">
+          <div class="panel-title"><h2 data-i18n="my_menu">আমার আজকের মেনু</h2></div>
+          <div class="panel-pad" id="myMenu"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div id="app-footer"></div>
+
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/i18n.js"></script>
+  <script type="module" src="assets/js/firebase-init.js"></script>
+  <script>
+    renderChrome('cook');
+    initLangToggle();
+
+    const myDishes = [
+      { img: MENU[0].img, name: 'কালা ভুনা / Kala Bhuna', qty: 10, price: 8.5, city: 'hamburg' },
+      { img: MENU[1].img, name: 'মুরগির ঝোল / Chicken Curry', qty: 8, price: 6.0, city: 'hamburg' },
+    ];
+
+    function renderCitySelect() {
+      const lang = getLang();
+      document.getElementById('dCity').innerHTML = CITIES.filter(c => c.id !== 'all').map(c =>
+        `<option value="${c.id}">${c[lang]}</option>`
+      ).join('');
+    }
+
+    function doLogin(e) {
+      e.preventDefault();
+      document.getElementById('loginView').style.display = 'none';
+      document.getElementById('dashView').style.display = 'block';
+      renderCitySelect();
+      renderMyMenu();
+      return false;
+    }
+
+    function previewPhoto(e) {
+      const file = e.target.files[0]; if (!file) return;
+      const img = document.getElementById('preview');
+      img.src = URL.createObjectURL(file); img.style.display = 'block';
+    }
+
+    function submitDish(e) {
+      e.preventDefault();
+      const preview = document.getElementById('preview');
+      myDishes.unshift({
+        img: preview.src && preview.style.display !== 'none' ? preview.src : MENU[2].img,
+        name: document.getElementById('dName').value,
+        qty: +document.getElementById('dQty').value,
+        price: +document.getElementById('dPrice').value,
+        city: document.getElementById('dCity').value,
+      });
+      renderMyMenu();
+      document.getElementById('dishCount').textContent = myDishes.length;
+      e.target.reset(); preview.style.display = 'none';
+      toast(t('posted') + ' ✅');
+      return false;
+    }
+
+    function renderMyMenu() {
+      const lang = getLang(); const dict = I18N[lang];
+      document.getElementById('myMenu').innerHTML = myDishes.map(d => `
+        <div class="cook-item">
+          <img src="${d.img}" alt="" />
+          <div class="info">
+            <h4>${d.name}</h4>
+            <div style="color:var(--muted);font-size:.85rem">${dict.fld_qty}: ${d.qty} · €${d.price.toFixed(2)} · 📍 ${CITIES.find(c=>c.id===d.city)[lang]}</div>
+          </div>
+          <span class="status s-ready">${dict.posted}</span>
+        </div>`).join('');
+    }
+    document.addEventListener('langchange', () => {
+      if (document.getElementById('dashView').style.display === 'block') { renderCitySelect(); renderMyMenu(); }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Musafir — Admin & Quality Control</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Noto+Sans+Bengali:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/style.css" />
+</head>
+<body>
+  <div id="app-header"></div>
+
+  <!-- LOGIN -->
+  <section class="container auth-wrap" id="loginView">
+    <div class="auth-card">
+      <div class="lock">🛡️</div>
+      <div style="text-align:center;margin-bottom:1.2rem">
+        <h2 data-i18n="admin_login_t">অ্যাডমিন কন্ট্রোল প্যানেল</h2>
+        <p style="color:var(--muted)" data-i18n="admin_login_s">প্ল্যাটফর্ম অথরিটির জন্য সীমাবদ্ধ অ্যাক্সেস।</p>
+      </div>
+      <form onsubmit="return doLogin(event)">
+        <div class="field"><label data-i18n="fld_cookid">Admin ID</label><input required id="adminUser" value="mtokons" /></div>
+        <div class="field"><label data-i18n="fld_pass">পাসওয়ার্ড</label><input required type="password" id="adminPass" /></div>
+        <p id="loginError" style="color:#c0392b;font-size:.85rem;display:none;margin-bottom:.6rem">Invalid admin ID or password.</p>
+        <button class="btn btn-primary btn-block" type="submit" data-i18n="login_btn">সুরক্ষিত প্রবেশ</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- DASHBOARD -->
+  <section class="section" id="dashView" style="display:none">
+    <div class="container">
+      <div class="panel-hero">
+        <div>
+          <h1 data-i18n="admin_dash_t">অ্যাডমিন ও কোয়ালিটি কন্ট্রোল</h1>
+          <p data-i18n="admin_dash_s">অর্ডার ম্যাচিং, হাইজিন যাচাই ও প্ল্যাটফর্ম নিরাপত্তা।</p>
+        </div>
+        <div style="background:rgba(255,255,255,.12);padding:.6rem 1rem;border-radius:12px;font-weight:700">🛡️ Platform Authority</div>
+      </div>
+
+      <div class="stat-row">
+        <div class="stat"><div class="ic">🧾</div><div class="k">128</div><div class="l" data-i18n="stat_orders">মোট অর্ডার</div></div>
+        <div class="stat"><div class="ic">👩‍🍳</div><div class="k">24</div><div class="l" data-i18n="stat_cooks">সক্রিয় রাঁধুনি</div></div>
+        <div class="stat"><div class="ic">⏳</div><div class="k">5</div><div class="l" data-i18n="stat_pending">যাচাই বাকি</div></div>
+        <div class="stat"><div class="ic">💵</div><div class="k">€1,065</div><div class="l" data-i18n="stat_revenue">মোট আয়</div></div>
+      </div>
+
+      <!-- Pipeline -->
+      <div class="panel" style="margin-bottom:1.6rem">
+        <div class="panel-title"><h2 data-i18n="pipeline_t">অর্ডার ফুলফিলমেন্ট পাইপলাইন</h2></div>
+        <div class="panel-pad"><div class="pipeline" id="pipeline"></div></div>
+      </div>
+
+      <!-- Live Customer Orders -->
+      <div class="panel" style="margin-bottom:1.6rem">
+        <div class="panel-title"><h2 data-i18n="admin_orders_t">ক্রেতা অর্ডার সম্পাদনা</h2></div>
+        <div class="panel-pad" style="overflow-x:auto">
+          <table class="table">
+            <thead><tr>
+              <th data-i18n="col_order">অর্ডার</th>
+              <th data-i18n="col_customer">ক্রেতা</th>
+              <th data-i18n="col_item">খাবার</th>
+              <th data-i18n="col_price_col">মূল্য</th>
+              <th data-i18n="col_status">অবস্থা</th>
+              <th data-i18n="col_actions">অ্যাকশন</th>
+            </tr></thead>
+            <tbody id="liveOrdersBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Menu & Pricing Management -->
+      <div class="panel" style="margin-bottom:1.6rem">
+        <div class="panel-title">
+          <div>
+            <h2 data-i18n="menu_mgmt_t">মেনু ও মূল্য ব্যবস্থাপনা</h2>
+            <p style="color:var(--muted);font-size:.85rem;margin-top:.2rem" data-i18n="menu_mgmt_s">রাঁধুনি অনবোর্ডিংয়ের পর নতুন খাবার যোগ, ছবি ও মূল্য সম্পাদনা করুন।</p>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="openItemModal()" data-i18n="add_item_btn">＋ নতুন খাবার যোগ করুন</button>
+        </div>
+        <div class="panel-pad" style="overflow-x:auto">
+          <table class="table">
+            <thead><tr>
+              <th></th>
+              <th data-i18n="col_item_name">খাবার</th>
+              <th data-i18n="col_cat">বিভাগ</th>
+              <th data-i18n="col_city_col">শহর</th>
+              <th data-i18n="col_price_col">মূল্য</th>
+              <th data-i18n="col_effective">কার্যকর মূল্য</th>
+              <th data-i18n="col_actions">অ্যাকশন</th>
+            </tr></thead>
+            <tbody id="menuMgmtBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Category Discounts -->
+      <div class="panel" style="margin-bottom:1.6rem">
+        <div class="panel-title">
+          <div>
+            <h2 data-i18n="discount_t">বিশেষ ছাড় (বিভাগ অনুযায়ী)</h2>
+            <p style="color:var(--muted);font-size:.85rem;margin-top:.2rem" data-i18n="discount_s">একটি বিভাগ বেছে ছাড় প্রয়োগ করলে সেই বিভাগের সব মিলে যাওয়া খাবারে স্বয়ংক্রিয়ভাবে প্রযোজ্য হবে।</p>
+          </div>
+        </div>
+        <div class="panel-pad">
+          <form onsubmit="return applyDiscount(event)" class="grid-2" style="align-items:end;margin-bottom:1.2rem">
+            <div class="field" style="margin-bottom:0">
+              <label data-i18n="fld_category">বিভাগ</label>
+              <select id="discCat"></select>
+            </div>
+            <div class="field" style="margin-bottom:0">
+              <label data-i18n="fld_discount_pct">ছাড় (%)</label>
+              <input type="number" id="discPct" min="0" max="90" value="10" required />
+            </div>
+            <div style="grid-column:1/-1;margin-top:.8rem">
+              <button class="btn btn-primary" type="submit" data-i18n="apply_btn">প্রয়োগ করুন</button>
+            </div>
+          </form>
+          <h4 style="margin-bottom:.6rem" data-i18n="active_discounts">সক্রিয় ছাড়সমূহ</h4>
+          <div id="discountList"></div>
+        </div>
+      </div>
+
+      <!-- Community Events Management -->
+      <div class="panel" style="margin-bottom:1.6rem">
+        <div class="panel-title">
+          <h2 data-i18n="events_mgmt_t">কমিউনিটি ইভেন্ট ব্যবস্থাপনা</h2>
+          <button class="btn btn-primary btn-sm" onclick="openEventModal()" data-i18n="add_event_btn">＋ নতুন ইভেন্ট</button>
+        </div>
+        <div class="panel-pad" id="eventsMgmtList" style="display:grid;gap:.7rem"></div>
+      </div>
+
+      <div class="modal-backdrop" id="eventModal">
+        <div class="modal">
+          <div class="modal-head">
+            <h3 data-i18n="add_event_btn">＋ নতুন ইভেন্ট</h3>
+            <span class="modal-close" onclick="document.getElementById('eventModal').classList.remove('open')">✕</span>
+          </div>
+          <form onsubmit="return saveEventForm(event)">
+            <input type="hidden" id="eventId" />
+            <div class="grid-2">
+              <div class="field"><label data-i18n="fld_event_emoji">ইমোজি/আইকন</label><input id="eventEmoji" placeholder="🎉" /></div>
+              <div class="field"><label data-i18n="fld_event_date">তারিখ</label><input type="date" id="eventDate" /></div>
+            </div>
+            <div class="grid-2">
+              <div class="field"><label data-i18n="fld_event_title_bn">ইভেন্ট শিরোনাম (বাংলা)</label><input required id="eventTitleBn" /></div>
+              <div class="field"><label data-i18n="fld_event_title_en">ইভেন্ট শিরোনাম (ইংরেজি)</label><input required id="eventTitleEn" /></div>
+            </div>
+            <div class="grid-2">
+              <div class="field"><label data-i18n="fld_event_desc_bn">বিবরণ (বাংলা)</label><textarea rows="2" id="eventDescBn"></textarea></div>
+              <div class="field"><label data-i18n="fld_event_desc_en">বিবরণ (ইংরেজি)</label><textarea rows="2" id="eventDescEn"></textarea></div>
+            </div>
+            <div style="display:flex;gap:.8rem">
+              <button class="btn btn-primary" type="submit" data-i18n="save_btn">সংরক্ষণ করুন</button>
+              <button class="btn btn-ghost" type="button" onclick="document.getElementById('eventModal').classList.remove('open')" data-i18n="cancel_btn">বাতিল</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- Weekly Featured Dish -->
+      <div class="panel" style="margin-bottom:1.6rem">
+        <div class="panel-title"><h2 data-i18n="weekly_feature_mgmt_t">এই সপ্তাহের বিশেষ রান্না সেট করুন</h2></div>
+        <div class="panel-pad">
+          <form onsubmit="return saveWeeklyFeature(event)">
+            <div class="grid-2">
+              <div class="field"><label data-i18n="fld_title_bn">শিরোনাম (বাংলা)</label><input id="weeklyTitleBn" /></div>
+              <div class="field"><label data-i18n="fld_title_en">শিরোনাম (ইংরেজি)</label><input id="weeklyTitleEn" /></div>
+            </div>
+            <div class="grid-2">
+              <div class="field"><label data-i18n="fld_desc_bn">বিবরণ (বাংলা)</label><textarea rows="2" id="weeklyDescBn"></textarea></div>
+              <div class="field"><label data-i18n="fld_desc_en">বিবরণ (ইংরেজি)</label><textarea rows="2" id="weeklyDescEn"></textarea></div>
+            </div>
+            <div class="field">
+              <label data-i18n="fld_photo">ছবি আপলোড করুন</label>
+              <div class="dropzone" onclick="document.getElementById('weeklyPhotoInput').click()">
+                <div class="big">📸</div>
+                <img id="weeklyPreview" class="preview-img" style="display:none" />
+              </div>
+              <input id="weeklyPhotoInput" type="file" accept="image/*" style="display:none" onchange="previewWeeklyPhoto(event)" />
+            </div>
+            <button class="btn btn-primary" type="submit" data-i18n="save_weekly_btn">সেট করুন</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- Add/Edit Item Modal -->
+      <div class="modal-backdrop" id="itemModal">
+        <div class="modal">
+          <div class="modal-head">
+            <h3 id="itemModalTitle" data-i18n="modal_add_title">নতুন খাবার যোগ করুন</h3>
+            <span class="modal-close" onclick="closeItemModal()">✕</span>
+          </div>
+          <form onsubmit="return saveItemForm(event)">
+            <input type="hidden" id="itemId" />
+            <div class="grid-2">
+              <div class="field"><label data-i18n="fld_title_bn">শিরোনাম (বাংলা)</label><input required id="itemTitleBn" /></div>
+              <div class="field"><label data-i18n="fld_title_en">শিরোনাম (ইংরেজি)</label><input required id="itemTitleEn" /></div>
+            </div>
+            <div class="grid-2">
+              <div class="field"><label data-i18n="fld_desc_bn">বিবরণ (বাংলা)</label><textarea rows="2" id="itemDescBn"></textarea></div>
+              <div class="field"><label data-i18n="fld_desc_en">বিবরণ (ইংরেজি)</label><textarea rows="2" id="itemDescEn"></textarea></div>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label data-i18n="fld_category">বিভাগ</label>
+                <select id="itemCat">
+                  <option value="curry" data-i18n="cat_curry">Traditional Curries</option>
+                  <option value="bread" data-i18n="cat_bread">Hand-Shaped Breads</option>
+                  <option value="snack" data-i18n="cat_snack">Authentic Snacks</option>
+                  <option value="special" data-i18n="cat_special">Regional Specials</option>
+                </select>
+              </div>
+              <div class="field">
+                <label data-i18n="fld_dish_city">শহর</label>
+                <select id="itemCity"></select>
+              </div>
+            </div>
+            <div class="field">
+              <label data-i18n="fld_price">মূল্য (€)</label>
+              <input required type="number" step="0.1" min="0.1" id="itemPrice" />
+            </div>
+            <div class="field">
+              <label data-i18n="fld_subbrand">সাব-ব্র্যান্ড (বিক্রেতা)</label>
+              <input id="itemSubBrand" placeholder="যেমন: আম্মার রান্নাঘর" />
+            </div>
+            <div class="field">
+              <label data-i18n="fld_photo">ছবি আপলোড করুন</label>
+              <div class="dropzone" onclick="document.getElementById('itemPhotoInput').click()">
+                <div class="big">📸</div>
+                <img id="itemPreview" class="preview-img" style="display:none" />
+              </div>
+              <input id="itemPhotoInput" type="file" accept="image/*" style="display:none" onchange="previewItemPhoto(event)" />
+              <p class="hint" id="baseItemNote" style="display:none" data-i18n="base_item_note">মূল আইটেম শুধু মূল্য/ছবি সম্পাদনাযোগ্য</p>
+            </div>
+            <div style="display:flex;gap:.8rem">
+              <button class="btn btn-primary" type="submit" data-i18n="save_btn">সংরক্ষণ করুন</button>
+              <button class="btn btn-ghost" type="button" onclick="closeItemModal()" data-i18n="cancel_btn">বাতিল</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <!-- Ledger -->
+        <div class="panel">
+          <div class="panel-title">
+            <h2 data-i18n="ledger_t">আইডেন্টিটি ম্যাপিং লেজার</h2>
+            <span class="status s-preparing" style="font-size:.7rem">🔒 <span data-i18n="ledger_note">সীমাবদ্ধ</span></span>
+          </div>
+          <div style="overflow-x:auto">
+            <table class="table">
+              <thead><tr>
+                <th data-i18n="col_order">অর্ডার</th>
+                <th data-i18n="col_cook">রাঁধুনি</th>
+                <th data-i18n="col_buyer">ক্রেতা</th>
+                <th data-i18n="col_item">খাবার</th>
+                <th data-i18n="col_status">অবস্থা</th>
+              </tr></thead>
+              <tbody id="ledgerBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Feedback -->
+        <div class="panel">
+          <div class="panel-title"><h2 data-i18n="feedback_t">ফিডব্যাক ও কোয়ালিটি লগ</h2></div>
+          <div style="overflow-x:auto">
+            <table class="table">
+              <thead><tr>
+                <th data-i18n="col_order">অর্ডার</th>
+                <th data-i18n="col_cook">রাঁধুনি</th>
+                <th data-i18n="col_rating">রেটিং</th>
+              </tr></thead>
+              <tbody id="feedbackBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div id="app-footer"></div>
+
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/i18n.js"></script>
+  <script type="module" src="assets/js/firebase-init.js"></script>
+  <script>
+    renderChrome('admin');
+    initLangToggle();
+
+    function doLogin(e) {
+      e.preventDefault();
+      const btn = e.target.querySelector('button[type=submit]');
+      const err = document.getElementById('loginError');
+      const user = document.getElementById('adminUser').value.trim();
+      const pass = document.getElementById('adminPass').value;
+      err.style.display = 'none';
+      btn.disabled = true;
+      window.MusafirDB.verifyAdmin(user, pass).then(ok => {
+        btn.disabled = false;
+        if (!ok) { err.style.display = 'block'; return; }
+        document.getElementById('loginView').style.display = 'none';
+        document.getElementById('dashView').style.display = 'block';
+        renderAll();
+      }).catch(() => { btn.disabled = false; err.style.display = 'block'; });
+      return false;
+    }
+
+    const STAGES = ['received','preparing','ready','completed'];
+    function statusLabel(s) { return I18N[getLang()]['st_'+s]; }
+
+    function renderPipeline() {
+      const dict = I18N[getLang()];
+      document.getElementById('pipeline').innerHTML = STAGES.map(stage => {
+        const cards = ORDERS.filter(o => o.status === stage).map(o =>
+          `<div class="pipe-card"><span class="oid">${o.id}</span><br /><span style="color:var(--muted)">${o.cook} → ${o.buyer}</span><br />${o.item}</div>`
+        ).join('') || `<div style="color:var(--muted);font-size:.8rem">—</div>`;
+        return `<div class="pipe-col"><h4>${dict['st_'+stage]}</h4>${cards}</div>`;
+      }).join('');
+    }
+
+    function renderLedger() {
+      document.getElementById('ledgerBody').innerHTML = ORDERS.map(o => `
+        <tr>
+          <td><strong>${o.id}</strong></td>
+          <td><span class="status s-preparing">${o.cook}</span></td>
+          <td><span class="status s-received">${o.buyer}</span></td>
+          <td>${o.item}</td>
+          <td><span class="status s-${o.status}">${statusLabel(o.status)}</span></td>
+        </tr>`).join('');
+    }
+
+    function renderFeedback() {
+      const rated = ORDERS.filter(o => o.rating);
+      document.getElementById('feedbackBody').innerHTML = rated.map(o => `
+        <tr>
+          <td><strong>${o.id}</strong></td>
+          <td><span class="status s-preparing">${o.cook}</span></td>
+          <td>${'⭐'.repeat(o.rating)}</td>
+        </tr>`).join('');
+    }
+
+    function renderAll() {
+      renderPipeline(); renderLedger(); renderFeedback(); renderMenuMgmt();
+      renderCityOptions(); renderDiscountForm(); renderDiscountList();
+      renderLiveOrders(); renderEventsMgmt(); loadWeeklyFeatureForm();
+    }
+    document.addEventListener('langchange', () => {
+      if (document.getElementById('dashView').style.display === 'block') renderAll();
+    });
+
+    /* ---------------- Menu & Pricing Management ---------------- */
+    function renderCityOptions() {
+      const lang = getLang();
+      document.getElementById('itemCity').innerHTML = CITIES.filter(c => c.id !== 'all').map(c =>
+        `<option value="${c.id}">${c[lang]}</option>`).join('');
+    }
+
+    function renderMenuMgmt() {
+      const lang = getLang(); const dict = I18N[lang];
+      document.getElementById('menuMgmtBody').innerHTML = MENU.map(m => {
+        const eff = getEffectivePrice(m);
+        const discounted = eff < m.price;
+        const isCustom = true;
+        return `
+        <tr>
+          <td><img src="${m.img}" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:8px" /></td>
+          <td><strong>${m[lang].title}</strong>${m.subBrand ? `<br><span style="color:var(--muted);font-size:.78rem">🏷️ ${m.subBrand}</span>` : ''}</td>
+          <td><span class="status s-preparing">${dict['cat_'+m.cat]}</span></td>
+          <td>${CITIES.find(c=>c.id===m.city)[lang]}</td>
+          <td>€${m.price.toFixed(2)}</td>
+          <td>${discounted ? `<s style="color:var(--muted)">€${m.price.toFixed(2)}</s> <strong style="color:var(--green-700)">€${eff.toFixed(2)}</strong>` : `€${eff.toFixed(2)}`}</td>
+          <td style="white-space:nowrap">
+            <button class="btn btn-ghost btn-sm" onclick="openItemModal('${m.id}')" data-i18n="edit_btn">${dict.edit_btn}</button>
+            <button class="btn btn-ghost btn-sm" onclick="removeItem('${m.id}')" data-i18n="delete_btn">${dict.delete_btn}</button>
+          </td>
+        </tr>`;
+      }).join('');
+    }
+
+    function openItemModal(id) {
+      renderCityOptions();
+      const form = document.getElementById('itemModalTitle');
+      const preview = document.getElementById('itemPreview');
+      const baseNote = document.getElementById('baseItemNote');
+      preview.style.display = 'none'; preview.src = '';
+      const dict = I18N[getLang()];
+      if (id) {
+        const m = MENU.find(x => x.id === id);
+        form.textContent = dict.modal_edit_title;
+        document.getElementById('itemId').value = m.id;
+        document.getElementById('itemTitleBn').value = m.bn.title;
+        document.getElementById('itemTitleEn').value = m.en.title;
+        document.getElementById('itemDescBn').value = m.bn.desc;
+        document.getElementById('itemDescEn').value = m.en.desc;
+        document.getElementById('itemCat').value = m.cat;
+        document.getElementById('itemCity').value = m.city;
+        document.getElementById('itemPrice').value = m.price;
+        document.getElementById('itemSubBrand').value = m.subBrand || '';
+        if (m.img) { preview.src = m.img; preview.style.display = 'block'; }
+        baseNote.style.display = 'none';
+      } else {
+        form.textContent = dict.modal_add_title;
+        document.getElementById('itemId').value = '';
+        document.getElementById('itemTitleBn').value = '';
+        document.getElementById('itemTitleEn').value = '';
+        document.getElementById('itemDescBn').value = '';
+        document.getElementById('itemDescEn').value = '';
+        document.getElementById('itemCat').value = 'curry';
+        document.getElementById('itemPrice').value = '5.0';
+        document.getElementById('itemSubBrand').value = '';
+        baseNote.style.display = 'none';
+      }
+      document.getElementById('itemModal').classList.add('open');
+    }
+
+    function closeItemModal() { document.getElementById('itemModal').classList.remove('open'); }
+
+    function previewItemPhoto(e) {
+      const file = e.target.files[0]; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = document.getElementById('itemPreview');
+        img.src = reader.result; img.style.display = 'block';
+      };
+      reader.readAsDataURL(file); // stored as a data URL so it persists in Firestore
+    }
+
+    async function saveItemForm(e) {
+      e.preventDefault();
+      const id = document.getElementById('itemId').value;
+      const cat = document.getElementById('itemCat').value;
+      const city = document.getElementById('itemCity').value;
+      const price = +document.getElementById('itemPrice').value;
+      const img = document.getElementById('itemPreview').src || (id ? MENU.find(m=>m.id===id).img : '');
+      const bnTitle = document.getElementById('itemTitleBn').value;
+      const enTitle = document.getElementById('itemTitleEn').value;
+      const bnDesc = document.getElementById('itemDescBn').value;
+      const enDesc = document.getElementById('itemDescEn').value;
+      const subBrand = document.getElementById('itemSubBrand').value.trim();
+
+      if (id) {
+        await saveMenuItem({
+          id, cat, city, price, img, subBrand,
+          bn: { title: bnTitle, desc: bnDesc },
+          en: { title: enTitle, desc: enDesc },
+          portion: MENU.find(m=>m.id===id).portion,
+        }, false);
+      } else {
+        await saveMenuItem({
+          cat, city, price, img: img || MENU[0].img, subBrand,
+          bn: { title: bnTitle, desc: bnDesc },
+          en: { title: enTitle, desc: enDesc },
+          portion: { bn: '১ পরিবেশন', en: '1 portion' },
+        }, true);
+      }
+      closeItemModal();
+      renderMenuMgmt();
+      toast(t('item_saved') + ' ✅');
+      return false;
+    }
+
+    async function removeItem(id) {
+      await deleteMenuItem(id);
+      renderMenuMgmt();
+      toast(t('item_deleted') + ' 🗑️');
+    }
+
+    /* ---------------- Category Discounts ---------------- */
+    function renderDiscountForm() {
+      const dict = I18N[getLang()];
+      document.getElementById('discCat').innerHTML = ['curry','bread','snack','special'].map(c =>
+        `<option value="${c}">${dict['cat_'+c]}</option>`).join('');
+    }
+
+    function renderDiscountList() {
+      const dict = I18N[getLang()];
+      const cats = Object.keys(CATEGORY_DISCOUNTS);
+      document.getElementById('discountList').innerHTML = cats.length ? cats.map(c => `
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:.6rem .9rem;background:var(--cream);border-radius:10px;margin-bottom:.5rem">
+          <span><strong>${dict['cat_'+c]}</strong> — ${CATEGORY_DISCOUNTS[c]}% off</span>
+          <button class="btn btn-ghost btn-sm" onclick="removeDiscount('${c}')">${dict.remove_btn}</button>
+        </div>`).join('') : `<p style="color:var(--muted)">${dict.no_discounts}</p>`;
+    }
+
+    async function applyDiscount(e) {
+      e.preventDefault();
+      const cat = document.getElementById('discCat').value;
+      const pct = +document.getElementById('discPct').value;
+      await setCategoryDiscount(cat, pct);
+      renderDiscountList();
+      renderMenuMgmt();
+      toast(t('discount_applied') + ' 🏷️');
+      return false;
+    }
+
+    async function removeDiscount(cat) {
+      await setCategoryDiscount(cat, 0);
+      renderDiscountList();
+      renderMenuMgmt();
+    }
+
+    /* ---------------- Live customer orders ---------------- */
+    async function renderLiveOrders() {
+      const dict = I18N[getLang()];
+      const orders = await window.MusafirDB.getAllOrders();
+      document.getElementById('liveOrdersBody').innerHTML = orders.length ? orders.map(o => `
+        <tr>
+          <td><strong>${o.id.slice(0,8).toUpperCase()}</strong></td>
+          <td>${o.customerName || '—'}</td>
+          <td>${o.items.map(i=>i.title+' × '+i.qty).join(', ')}</td>
+          <td>€${o.total.toFixed(2)}</td>
+          <td>
+            <select onchange="updateOrderStatus('${o.id}', this.value)">
+              ${STAGES.map(s => `<option value="${s}" ${o.status===s?'selected':''}>${dict['st_'+s]}</option>`).join('')}
+            </select>
+          </td>
+          <td style="white-space:nowrap">
+            <input placeholder="${dict.order_msg_placeholder}" id="reply_${o.id}" style="width:140px;padding:.4rem .6rem;border:1px solid var(--line);border-radius:8px" />
+            <button class="btn btn-ghost btn-sm" onclick="replyToOrder('${o.id}')">${dict.reply_btn}</button>
+          </td>
+        </tr>`).join('') : `<tr><td colspan="6" style="color:var(--muted);text-align:center">—</td></tr>`;
+    }
+
+    async function updateOrderStatus(orderId, status) {
+      await window.MusafirDB.setOrderStatus(orderId, status);
+      toast('✅ ' + I18N[getLang()]['st_' + status]);
+    }
+
+    async function replyToOrder(orderId) {
+      const input = document.getElementById('reply_' + orderId);
+      const text = input.value.trim();
+      if (!text) return;
+      await window.MusafirDB.addOrderMessage(orderId, 'seller', text);
+      input.value = '';
+      toast(t('order_msg_sent') + ' ✅');
+    }
+
+    /* ---------------- Community events management ---------------- */
+    async function renderEventsMgmt() {
+      const lang = getLang(); const dict = I18N[lang];
+      const events = await window.MusafirDB.getEvents();
+      document.getElementById('eventsMgmtList').innerHTML = events.length ? events.map(ev => `
+        <div class="panel" style="margin:0">
+          <div class="panel-pad" style="display:flex;justify-content:space-between;align-items:center;gap:1rem">
+            <div><span style="font-size:1.4rem;margin-right:.4rem">${ev.emoji||'🎉'}</span><strong>${ev[lang].title}</strong><div style="color:var(--muted);font-size:.85rem">${ev.date||''} — ${ev[lang].desc}</div></div>
+            <div style="white-space:nowrap">
+              <button class="btn btn-ghost btn-sm" onclick="openEventModal('${ev.id}')">${dict.edit_btn}</button>
+              <button class="btn btn-ghost btn-sm" onclick="removeEvent('${ev.id}')">${dict.delete_btn}</button>
+            </div>
+          </div>
+        </div>`).join('') : `<p style="color:var(--muted)">${dict.no_events}</p>`;
+      window.__events = events;
+    }
+
+    function openEventModal(id) {
+      document.getElementById('eventId').value = id || '';
+      const ev = id ? (window.__events||[]).find(e => e.id === id) : null;
+      document.getElementById('eventEmoji').value = ev ? (ev.emoji||'') : '';
+      document.getElementById('eventDate').value = ev ? (ev.date||'') : '';
+      document.getElementById('eventTitleBn').value = ev ? ev.bn.title : '';
+      document.getElementById('eventTitleEn').value = ev ? ev.en.title : '';
+      document.getElementById('eventDescBn').value = ev ? ev.bn.desc : '';
+      document.getElementById('eventDescEn').value = ev ? ev.en.desc : '';
+      document.getElementById('eventModal').classList.add('open');
+    }
+
+    async function saveEventForm(e) {
+      e.preventDefault();
+      const id = document.getElementById('eventId').value;
+      const data = {
+        emoji: document.getElementById('eventEmoji').value || '🎉',
+        date: document.getElementById('eventDate').value,
+        bn: { title: document.getElementById('eventTitleBn').value, desc: document.getElementById('eventDescBn').value },
+        en: { title: document.getElementById('eventTitleEn').value, desc: document.getElementById('eventDescEn').value },
+      };
+      if (id) await window.MusafirDB.updateEvent(id, data);
+      else await window.MusafirDB.addEvent(data);
+      document.getElementById('eventModal').classList.remove('open');
+      renderEventsMgmt();
+      toast(t('item_saved') + ' ✅');
+      return false;
+    }
+
+    async function removeEvent(id) {
+      await window.MusafirDB.deleteEvent(id);
+      renderEventsMgmt();
+      toast(t('item_deleted') + ' 🗑️');
+    }
+
+    /* ---------------- Weekly featured dish ---------------- */
+    async function loadWeeklyFeatureForm() {
+      const feature = await window.MusafirDB.getWeeklyFeature();
+      if (!feature) return;
+      document.getElementById('weeklyTitleBn').value = feature.bn?.title || '';
+      document.getElementById('weeklyTitleEn').value = feature.en?.title || '';
+      document.getElementById('weeklyDescBn').value = feature.bn?.desc || '';
+      document.getElementById('weeklyDescEn').value = feature.en?.desc || '';
+      if (feature.img) { document.getElementById('weeklyPreview').src = feature.img; document.getElementById('weeklyPreview').style.display = 'block'; }
+    }
+
+    function previewWeeklyPhoto(e) {
+      const file = e.target.files[0]; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = document.getElementById('weeklyPreview');
+        img.src = reader.result; img.style.display = 'block';
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function saveWeeklyFeature(e) {
+      e.preventDefault();
+      const existing = await window.MusafirDB.getWeeklyFeature();
+      await window.MusafirDB.setWeeklyFeature({
+        img: document.getElementById('weeklyPreview').src || existing?.img || '',
+        bn: { title: document.getElementById('weeklyTitleBn').value, desc: document.getElementById('weeklyDescBn').value },
+        en: { title: document.getElementById('weeklyTitleEn').value, desc: document.getElementById('weeklyDescEn').value },
+      });
+      toast(t('item_saved') + ' ✅');
+      return false;
+    }
+
+    document.addEventListener('musafir-cloud-ready', () => {
+      if (document.getElementById('dashView').style.display === 'block') {
+        renderMenuMgmt(); renderDiscountList();
+      }
+    });
+  </script>
+</body>
+</html>

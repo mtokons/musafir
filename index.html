@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Musafir — A Community on a Halal Food Mission</title>
+  <meta name="description" content="Musafir: Bringing the authentic taste of home to every traveler away from home. A community on a halal food mission." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Noto+Sans+Bengali:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/style.css" />
+</head>
+<body>
+  <div id="app-header"></div>
+
+  <!-- HERO -->
+  <section class="hero">
+    <div class="container hero-grid">
+      <div class="hero-copy">
+        <span class="eyebrow">🌙 <span data-i18n="hero_eyebrow">হালাল খাবার মিশন</span></span>
+        <h1>
+          <span class="accent" data-i18n="hero_title_1">মুসাফির:</span><br />
+          <span data-i18n="hero_title_2">হালাল খাবার মিশনে একটি কমিউনিটি</span>
+        </h1>
+        <p class="lead" data-i18n="hero_lead">ঘরের বাইরে থাকা প্রতিটি মুসাফিরের কাছে ঘরের খাঁটি স্বাদ পৌঁছে দিচ্ছি।</p>
+        <div class="hero-cta">
+          <button class="btn btn-primary" onclick="openForm('cook')">👩‍🍳 <span data-i18n="hero_cook">খাবার রাঁধতে চাই</span></button>
+          <button class="btn btn-gold" onclick="openForm('taste')">🍽️ <span data-i18n="hero_taste">খাবার পেতে চাই</span></button>
+        </div>
+        <div style="margin-top:1.1rem">
+          <span class="eyebrow">📍 <span data-i18n="hero_badge3">জার্মানি জুড়ে</span> — <span data-i18n="hero_badge3_s">শহর অনুযায়ী খুঁজুন</span></span>
+        </div>
+      </div>
+      <div class="hero-art">
+        <div class="plate">
+          <img src="https://images.unsplash.com/photo-1631452180519-c014fe946bc7?w=800&q=75&auto=format" alt="Authentic home-cooked halal dish" />
+        </div>
+        <div class="float-badge fb-1">
+          <span class="ic" style="background:var(--green-100);color:var(--green-700)">✅</span>
+          <span><span data-i18n="hero_badge1">১০০% হালাল</span><small data-i18n="hero_badge1_s">যাচাইকৃত মান</small></span>
+        </div>
+        <div class="float-badge fb-2">
+          <span class="ic" style="background:var(--gold-100);color:var(--gold-600)">🔒</span>
+          <span><span data-i18n="hero_badge2">সম্পূর্ণ গোপনীয়</span><small data-i18n="hero_badge2_s">পরিচয় সুরক্ষিত</small></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- STORY -->
+  <section class="section">
+    <div class="container">
+      <div class="section-head">
+        <span class="eyebrow" data-i18n="story_eyebrow">আমাদের দর্শন</span>
+        <h2 data-i18n="story_title">বিশ্বাসে গড়া, ঐতিহ্যে সাজানো</h2>
+        <p data-i18n="story_sub">মুসাফির ডায়াস্পোরা কমিউনিটিকে সংযুক্ত করে বিশ্বস্ত, ঐতিহ্যবাহী ঘরে রান্না করা খাবারের মাধ্যমে।</p>
+      </div>
+      <div class="cards">
+        <div class="card">
+          <div class="ic">🔒</div>
+          <h3 data-i18n="f1_t">সম্পূর্ণ গোপনীয়তা</h3>
+          <p data-i18n="f1_p">প্রতিটি অর্ডার, মেনু ও লেনদেন শুধুমাত্র মুসাফির ব্র্যান্ডের অধীনে।</p>
+        </div>
+        <div class="card">
+          <div class="ic">📷</div>
+          <h3 data-i18n="f2_t">খাঁটি ছবি বাধ্যতামূলক</h3>
+          <p data-i18n="f2_p">শুধুমাত্র বাস্তব, সম্পাদনাবিহীন ছবি — স্টক ফটো ব্লক করা।</p>
+        </div>
+        <div class="card">
+          <div class="ic">🏅</div>
+          <h3 data-i18n="f3_t">মুসাফির কোয়ালিটি ব্যাজ</h3>
+          <p data-i18n="f3_p">প্রতিটি খাবার নিরাপত্তা ও হালাল মান পূরণ করে, তবেই ব্যাজ পায়।</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- COMMUNITY EVENTS + WEEKLY FEATURE -->
+  <section class="section" style="padding-top:0">
+    <div class="container">
+      <div class="section-head">
+        <span class="eyebrow" data-i18n="community_t">কমিউনিটি ইভেন্ট ও সপ্তাহের বিশেষ 🎉</span>
+        <h2 data-i18n="community_t">কমিউনিটি ইভেন্ট ও সপ্তাহের বিশেষ 🎉</h2>
+        <p data-i18n="community_s">প্রতি সপ্তাহে নতুন কিছু — একসাথে রাঁধা, একসাথে উত্সব।</p>
+      </div>
+      <div id="weeklyFeatureBox"></div>
+      <div class="events-scroller" id="eventsScroller"></div>
+    </div>
+  </section>
+
+  <!-- TRUST -->
+  <section class="section" style="padding-top:0">
+    <div class="container">
+      <div class="trust-strip">
+        <div class="trust-item"><span class="ic">✅</span><div><strong data-i18n="trust1">১০০% হালাল কমপ্লায়েন্স</strong><span data-i18n="trust1s">প্রতিটি খাবার যাচাইকৃত</span></div></div>
+        <div class="trust-item"><span class="ic">🛡️</span><div><strong data-i18n="trust2">ব্র্যান্ড-সুরক্ষিত মান</strong><span data-i18n="trust2s">কেন্দ্রীয় মান নিয়ন্ত্রণ</span></div></div>
+        <div class="trust-item"><span class="ic">�</span><div><strong data-i18n="hero_badge3">জার্মানি জুড়ে</strong><span data-i18n="hero_badge3_s">শহর অনুযায়ী খুঁজুন</span></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- DUAL CTA -->
+  <section class="section" style="padding-top:0">
+    <div class="container">
+      <div class="section-head">
+        <span class="eyebrow" data-i18n="cta_title">মিশনে যোগ দিন</span>
+        <h2 data-i18n="cta_title">মিশনে যোগ দিন</h2>
+        <p data-i18n="cta_sub">একজন রাঁধুনি হিসেবে অথবা একজন ভোজনরসিক হিসেবে — আপনার জায়গা বেছে নিন।</p>
+      </div>
+      <div class="split-cta">
+        <div class="cta-card cook">
+          <div class="big">👩‍🍳</div>
+          <h3 data-i18n="cook_card_t">রাঁধুনি হতে চাই</h3>
+          <p data-i18n="cook_card_p">আপনার ঘরের হেরিটেজ রান্না দিয়ে কমিউনিটিকে খাওয়ান — পরিচয় সম্পূর্ণ গোপন থাকবে।</p>
+          <button class="btn btn-ghost" onclick="openForm('cook')"><span data-i18n="cook_card_btn">রাঁধুনি ফর্ম</span> →</button>
+        </div>
+        <div class="cta-card taste">
+          <div class="big">🍽️</div>
+          <h3 data-i18n="taste_card_t">খাবার পেতে চাই</h3>
+          <p data-i18n="taste_card_p">ওয়েটলিস্টে নাম লেখান এবং প্রথম দিনেই খাঁটি ঘরের খাবারের স্বাদ নিন।</p>
+          <button class="btn btn-ghost" onclick="openForm('taste')"><span data-i18n="taste_card_btn">ওয়েটলিস্টে যোগ দিন</span> →</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div id="app-footer"></div>
+
+  <!-- MODAL -->
+  <div class="modal-backdrop" id="formModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="formTitle">—</h3>
+        <button class="modal-close" onclick="closeForm()">✕</button>
+      </div>
+      <form id="waitlistForm" onsubmit="return submitForm(event)">
+        <div class="field">
+          <label data-i18n="fld_name">আপনার নাম</label>
+          <input required id="regName" data-i18n-ph="fld_name" placeholder="আপনার নাম" />
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label data-i18n="fld_phone">মোবাইল / হোয়াটসঅ্যাপ</label>
+            <input required type="tel" id="regPhone" data-i18n-ph="fld_phone" placeholder="মোবাইল" />
+          </div>
+          <div class="field">
+            <label data-i18n="fld_city">শহর / এলাকা</label>
+            <input required id="regCity" data-i18n-ph="fld_city" placeholder="শহর" />
+          </div>
+        </div>
+        <div class="field" id="extraField">
+          <label id="extraLabel" data-i18n="fld_specialty">আপনার বিশেষ রান্না</label>
+          <input id="regExtra" data-i18n-ph="fld_specialty" placeholder="বিশেষ রান্না" />
+        </div>
+        <div class="field" id="subBrandField" style="display:none">
+          <label data-i18n="fld_subbrand">আপনার সাব-ব্র্যান্ড নাম (অনন্য)</label>
+          <input id="regSubBrand" data-i18n-ph="fld_subbrand" placeholder="যেমন: আম্মার রান্নাঘর" oninput="checkSubBrand()" />
+          <p class="hint" id="subBrandHint" data-i18n="subbrand_hint">অন্য কোনো রাঁধুনি এই নাম ব্যবহার করছেন না তা যাচাই করা হবে।</p>
+        </div>
+        <div class="anon-note" style="margin-bottom:1rem">
+          🔒 <span data-i18n="anon_reminder">সব যোগাযোগ ও রেটিং মুসাফির ব্র্যান্ড ইন্টারফেসের মাধ্যমে প্রবাহিত হয়।</span>
+        </div>
+        <button class="btn btn-primary btn-block" type="submit" id="regSubmitBtn" data-i18n="fld_submit">জমা দিন</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="assets/js/i18n.js"></script>
+  <script type="module" src="assets/js/firebase-init.js"></script>
+  <script>
+    renderChrome('home');
+    initLangToggle();
+
+    let formMode = 'cook';
+    let subBrandOk = true;
+    function openForm(mode) {
+      formMode = mode;
+      const dict = I18N[getLang()];
+      document.getElementById('formTitle').textContent = mode === 'cook' ? dict.form_cook_title : dict.form_taste_title;
+      const label = document.getElementById('extraLabel');
+      const input = document.querySelector('#extraField input');
+      const key = mode === 'cook' ? 'fld_specialty' : 'fld_pref';
+      label.setAttribute('data-i18n', key); label.textContent = dict[key];
+      input.setAttribute('data-i18n-ph', key); input.placeholder = dict[key];
+      document.getElementById('subBrandField').style.display = mode === 'cook' ? 'block' : 'none';
+      document.getElementById('regSubBrand').required = mode === 'cook';
+      document.getElementById('subBrandHint').textContent = dict.subbrand_hint;
+      subBrandOk = mode !== 'cook';
+      document.getElementById('formModal').classList.add('open');
+    }
+    function closeForm() { document.getElementById('formModal').classList.remove('open'); }
+
+    let subBrandTimer;
+    function checkSubBrand() {
+      clearTimeout(subBrandTimer);
+      const hint = document.getElementById('subBrandHint');
+      const val = document.getElementById('regSubBrand').value.trim();
+      const dict = I18N[getLang()];
+      if (!val) { subBrandOk = false; hint.textContent = dict.subbrand_hint; hint.style.color = 'var(--muted)'; return; }
+      subBrandTimer = setTimeout(async () => {
+        const available = await window.MusafirDB.isSubBrandAvailable(val);
+        subBrandOk = available;
+        hint.textContent = available ? dict.subbrand_ok : dict.subbrand_taken;
+        hint.style.color = available ? 'var(--green-700)' : '#c0392b';
+      }, 400);
+    }
+
+    async function submitForm(e) {
+      e.preventDefault();
+      if (formMode === 'cook' && !subBrandOk) { toast(t('subbrand_taken') + ' ⚠️'); return false; }
+      const data = {
+        name: document.getElementById('regName').value,
+        phone: document.getElementById('regPhone').value,
+        city: document.getElementById('regCity').value,
+        extra: document.getElementById('regExtra').value,
+      };
+      try {
+        if (formMode === 'cook') {
+          const subBrand = document.getElementById('regSubBrand').value.trim();
+          await window.MusafirDB.registerCook({ ...data, subBrand, subBrandKey: subBrand.toLowerCase() });
+        } else {
+          await window.MusafirDB.registerBuyer(data);
+        }
+      } catch (err) { console.error('Registration failed:', err); }
+      closeForm(); e.target.reset();
+      toast(formMode === 'cook' ? t('thanks_cook') : t('thanks_taste'));
+      return false;
+    }
+    document.getElementById('formModal').addEventListener('click', e => {
+      if (e.target.id === 'formModal') closeForm();
+    });
+
+    /* ---------------- Community events + weekly feature (creative homepage section) ---------------- */
+    async function renderCommunitySection() {
+      const lang = getLang(); const dict = I18N[lang];
+      try {
+        const [feature, events] = await Promise.all([
+          window.MusafirDB.getWeeklyFeature(), window.MusafirDB.getEvents(),
+        ]);
+        const box = document.getElementById('weeklyFeatureBox');
+        box.innerHTML = feature ? `
+          <div class="weekly-feature-card">
+            <img src="${feature.img}" alt="${feature[lang]?.title || ''}" />
+            <div>
+              <span class="weekly-feature-badge">${dict.weekly_feature_badge}</span>
+              <h3 style="margin-bottom:.4rem">${feature[lang]?.title || ''}</h3>
+              <p style="color:var(--muted)">${feature[lang]?.desc || ''}</p>
+            </div>
+          </div>` : '';
+        document.getElementById('eventsScroller').innerHTML = events.length ? events.map(ev => `
+          <div class="event-card">
+            <span class="emoji">${ev.emoji || '🎉'}</span>
+            <h4>${ev[lang]?.title || ''}</h4>
+            ${ev.date ? `<div class="date">📅 ${ev.date}</div>` : ''}
+            <p>${ev[lang]?.desc || ''}</p>
+          </div>`).join('') : `<p style="color:var(--muted)">${dict.no_events}</p>`;
+      } catch (err) { console.error('Community section failed to load:', err); }
+    }
+    document.addEventListener('musafir-cloud-ready', renderCommunitySection);
+    document.addEventListener('langchange', renderCommunitySection);
+    renderCommunitySection();
+  </script>
+</body>
+</html>

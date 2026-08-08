@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Musafir — Menu Catalog</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Noto+Sans+Bengali:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/style.css" />
+</head>
+<body>
+  <div id="app-header"></div>
+
+  <section class="section" style="padding-bottom:1rem">
+    <div class="container">
+      <div class="section-head" style="margin-bottom:1rem">
+        <span class="eyebrow">🍲 <span data-i18n="quality_badge">মুসাফির কোয়ালিটি</span></span>
+        <h2 data-i18n="buyer_title">আজকের ঐতিহ্যবাহী মেনু</h2>
+        <p data-i18n="buyer_sub">খাঁটি ঘরে রান্না করা খাবার — প্রতিদিন নতুন।</p>
+      </div>
+
+      <div class="panel" style="margin-bottom:1.2rem">
+        <div class="panel-pad" style="display:flex;gap:1rem;flex-wrap:wrap;align-items:center;justify-content:space-between">
+          <div id="accountBar" style="display:flex;gap:.6rem;align-items:center"></div>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-bottom:1.2rem">
+        <div class="panel-pad" style="display:flex;gap:1rem;flex-wrap:wrap;align-items:center">
+          <span style="font-size:1.4rem">📍</span>
+          <div style="flex:1;min-width:220px">
+            <label style="font-weight:700;font-size:.9rem;display:block;margin-bottom:.3rem" data-i18n="location_label">অবস্থান</label>
+            <select id="citySelect" onchange="setCity(this.value)"></select>
+          </div>
+          <p style="color:var(--muted);font-size:.85rem;max-width:36ch" data-i18n="location_hint">জার্মানি জুড়ে সব বিক্রেতা দেখুন, অথবা আপনার শহর বেছে নিয়ে কাছের বিক্রেতা খুঁজুন।</p>
+        </div>
+      </div>
+
+      <div class="subnav" id="catNav"></div>
+    </div>
+  </section>
+
+  <section class="section" style="padding-top:0">
+    <div class="container">
+      <div class="menu-grid" id="menuGrid"></div>
+    </div>
+  </section>
+
+  <div id="app-footer"></div>
+
+  <!-- Cart FAB + drawer -->
+  <button class="cart-fab" onclick="toggleCart(true)">🛒<span class="count" id="cartCount">0</span></button>
+  <div class="drawer" id="cartDrawer">
+    <div class="drawer-head">
+      <h3 data-i18n="cart_title">আপনার কার্ট</h3>
+      <button class="modal-close" onclick="toggleCart(false)">✕</button>
+    </div>
+    <div class="drawer-body" id="cartBody"></div>
+    <div class="drawer-foot">
+      <div class="field" style="margin-bottom:.7rem">
+        <label data-i18n="fulfil_method">ডেলিভারি নাকি পিকআপ?</label>
+        <select id="fulfilSelect" onchange="updateCart()">
+          <option value="delivery" data-i18n="fulfil_delivery">ডেলিভারি</option>
+          <option value="pickup" data-i18n="fulfil_pickup">পিকআপ (নিজে সংগ্রহ)</option>
+        </select>
+      </div>
+      <div class="field" style="margin-bottom:.7rem">
+        <label data-i18n="pickup_time">পিকআপ / ডেলিভারি সময়</label>
+        <input type="time" id="timeSelect" value="19:00" />
+      </div>
+      <div class="field" style="margin-bottom:.9rem">
+        <label data-i18n="pay_method">পেমেন্ট পদ্ধতি</label>
+        <select id="paySelect">
+          <option value="cod" data-i18n="pay_cod">ডেলিভারিতে নগদ পরিশোধ</option>
+          <option value="pickup_cash" data-i18n="pay_pickup_cash">পিকআপে নগদ পরিশোধ</option>
+        </select>
+      </div>
+      <div class="summary-row"><span data-i18n="subtotal">সাবটোটাল</span><span id="sumSub">€0</span></div>
+      <div class="summary-row"><span data-i18n="delivery">ডেলিভারি</span><span id="sumDeliv">€0</span></div>
+      <div class="summary-row total"><span data-i18n="total">মোট</span><span id="sumTotal">€0</span></div>
+      <div id="depositBox" style="display:none;background:var(--gold-100);border:1px dashed var(--gold-600);border-radius:12px;padding:.8rem;margin-top:.6rem">
+        <div style="font-weight:700;color:var(--gold-600);font-size:.85rem;margin-bottom:.4rem">⚠️ <span data-i18n="deposit_notice">বড় অর্ডারের জন্য অগ্রিম প্রাথমিক পেমেন্ট প্রয়োজন</span></div>
+        <div class="summary-row"><span data-i18n="deposit_due_now">এখনই পরিশোধ</span><strong id="depositNow">€0</strong></div>
+        <div class="summary-row" style="color:var(--muted);font-size:.85rem"><span data-i18n="deposit_on_delivery">বাকি অর্থ</span><span id="depositRest">€0</span></div>
+      </div>
+      <button class="btn btn-primary btn-block" style="margin-top:.8rem" onclick="checkout()" id="checkoutBtn" data-i18n="checkout">নিরাপদ চেকআউট</button>
+    </div>
+  </div>
+
+  <!-- Customer login / signup -->
+  <div class="modal-backdrop" id="accountModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="accountModalTitle" data-i18n="cust_login_title">ক্রেতা লগইন</h3>
+        <span class="modal-close" onclick="closeAccountModal()">✕</span>
+      </div>
+      <form onsubmit="return submitAccountForm(event)">
+        <div class="field" id="accNameField">
+          <label data-i18n="fld_name">আপনার নাম</label>
+          <input id="accName" />
+        </div>
+        <div class="field" id="accCityField">
+          <label data-i18n="fld_city">শহর / এলাকা</label>
+          <input id="accCity" />
+        </div>
+        <div class="field">
+          <label data-i18n="fld_phone">মোবাইল / হোয়াটসঅ্যাপ</label>
+          <input required type="tel" id="accPhone" />
+        </div>
+        <div class="field">
+          <label data-i18n="fld_password">পাসওয়ার্ড</label>
+          <input required type="password" id="accPassword" />
+        </div>
+        <p id="accountError" style="color:#c0392b;font-size:.85rem;display:none;margin-bottom:.6rem"></p>
+        <button class="btn btn-primary btn-block" type="submit" id="accountSubmitBtn" data-i18n="fld_submit">জমা দিন</button>
+        <p style="text-align:center;margin-top:.8rem;font-size:.9rem">
+          <a href="#" onclick="toggleAccountMode(event)" id="accountModeSwitch" data-i18n="cust_switch_to_signup">অ্যাকাউন্ট নেই? সাইন আপ করুন</a>
+        </p>
+      </form>
+    </div>
+  </div>
+
+  <!-- My orders -->
+  <div class="modal-backdrop" id="ordersModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 data-i18n="my_orders_title">আমার অর্ডারসমূহ</h3>
+        <span class="modal-close" onclick="document.getElementById('ordersModal').classList.remove('open')">✕</span>
+      </div>
+      <div id="ordersList"></div>
+    </div>
+  </div>
+
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/i18n.js"></script>
+  <script type="module" src="assets/js/firebase-init.js"></script>
+  <script>
+    renderChrome('menu');
+    initLangToggle();
+
+    const CATS = ['all','curry','bread','snack','special'];
+    let activeCat = 'all';
+    let activeCity = localStorage.getItem('musafir_city') || 'all';
+    const cart = {};
+    const eur = n => '€' + n.toFixed(2).replace(/\.00$/, '');
+
+    function renderCitySelect() {
+      const lang = getLang();
+      document.getElementById('citySelect').innerHTML = CITIES.map(c =>
+        `<option value="${c.id}" ${c.id===activeCity?'selected':''}>${c[lang]}</option>`
+      ).join('');
+    }
+    function setCity(id) { activeCity = id; localStorage.setItem('musafir_city', id); renderMenu(); }
+
+    function renderCats() {
+      const dict = I18N[getLang()];
+      const map = { all:'cat_all', curry:'cat_curry', bread:'cat_bread', snack:'cat_snack', special:'cat_special' };
+      document.getElementById('catNav').innerHTML = CATS.map(c =>
+        `<button class="chip ${c===activeCat?'active':''}" onclick="setCat('${c}')">${dict[map[c]]}</button>`
+      ).join('');
+    }
+    function setCat(c) { activeCat = c; renderCats(); renderMenu(); }
+
+    function renderMenu() {
+      const lang = getLang(); const dict = I18N[lang];
+      const items = MENU.filter(m =>
+        (activeCat === 'all' || m.cat === activeCat) &&
+        (activeCity === 'all' || m.city === activeCity)
+      );
+      document.getElementById('menuGrid').innerHTML = items.map(m => {
+        const cityName = CITIES.find(c => c.id === m.city)[lang];
+        const effPrice = getEffectivePrice(m);
+        const hasDiscount = effPrice < m.price;
+        const priceHtml = hasDiscount
+          ? `<s style="color:var(--muted);font-size:.85rem">${eur(m.price)}</s> ${eur(effPrice)} <small>${dict.per_portion}</small>`
+          : `${eur(effPrice)} <small>${dict.per_portion}</small>`;
+        return `
+        <article class="dish">
+          <div class="dish-media">
+            <img src="${m.img}" alt="${m[lang].title}" loading="lazy" />
+            <span class="badge-quality">🏅 ${dict.quality_badge}</span>
+            <span class="badge-auth">📷 ${dict.auth_badge}</span>
+            ${hasDiscount ? `<span class="badge-auth" style="left:auto;right:.7rem;background:var(--gold-500);color:#3a2b03">🏷️ -${CATEGORY_DISCOUNTS[m.cat]}%</span>` : ''}
+          </div>
+          <div class="dish-body">
+            <h3>${m[lang].title}</h3>
+            ${m.cookBrand ? `<div style="color:var(--green-700);font-weight:700;font-size:.8rem;margin-bottom:.2rem">🏷️ ${dict.sold_by}: ${m.cookBrand}</div>` : ''}
+            <p class="dish-desc">${m[lang].desc}</p>
+            <div class="dish-meta">
+              <span class="tag">${m.portion[lang]}</span>
+              <span class="tag">📍 ${cityName}</span>
+              ${m.leadTime ? `<span class="tag" style="background:var(--gold-100);color:#3a2b03">⏳ ${dict.prep_time || 'Prep'}: ${m.leadTime} ${dict.days || (getLang() === 'bn' ? 'দিন' : 'days')}</span>` : ''}
+            </div>
+            <div class="dish-foot">
+              <div class="price">${priceHtml}</div>
+              <button class="btn btn-primary btn-sm" onclick="addToCart('${m.id}')">＋ ${dict.add_cart}</button>
+            </div>
+          </div>
+        </article>`;
+      }).join('') || `<p style="color:var(--muted);grid-column:1/-1;text-align:center;padding:2rem 0">—</p>`;
+    }
+
+    function addToCart(id) { cart[id] = (cart[id]||0)+1; updateCart(); toggleCart(true); }
+    function changeQty(id, d) { cart[id] = (cart[id]||0)+d; if (cart[id]<=0) delete cart[id]; updateCart(); }
+
+    function updateCart() {
+      const lang = getLang(); const dict = I18N[lang];
+      const ids = Object.keys(cart);
+      document.getElementById('cartCount').textContent = ids.reduce((a,id)=>a+cart[id],0);
+      const body = document.getElementById('cartBody');
+      if (!ids.length) { body.innerHTML = `<p style="color:var(--muted);text-align:center;padding:2rem 0">${dict.cart_empty}</p>`; }
+      else {
+        body.innerHTML = ids.map(id => {
+          const m = MENU.find(x=>x.id===id);
+          return `<div class="cart-line">
+            <img src="${m.img}" alt="" />
+            <div class="info"><h4>${m[lang].title}</h4><div class="price" style="font-size:1rem">${eur(getEffectivePrice(m)*cart[id])}</div></div>
+            <div class="qty"><button onclick="changeQty('${id}',-1)">−</button><span>${cart[id]}</span><button onclick="changeQty('${id}',1)">＋</button></div>
+          </div>`;
+        }).join('');
+      }
+      const sub = ids.reduce((a,id)=>a+getEffectivePrice(MENU.find(x=>x.id===id))*cart[id],0);
+      const isPickup = document.getElementById('fulfilSelect').value === 'pickup';
+      const deliv = isPickup ? 0 : (sub ? DELIVERY_FEE : 0);
+      const total = sub + deliv;
+      document.getElementById('sumSub').textContent = eur(sub);
+      document.getElementById('sumDeliv').textContent = eur(deliv);
+      document.getElementById('sumTotal').textContent = eur(total);
+
+      const depositBox = document.getElementById('depositBox');
+      const checkoutBtn = document.getElementById('checkoutBtn');
+      if (total > DEPOSIT_THRESHOLD) {
+        const depositNow = Math.round(total * DEPOSIT_PERCENT * 100) / 100;
+        depositBox.style.display = 'block';
+        document.getElementById('depositNow').textContent = eur(depositNow);
+        document.getElementById('depositRest').textContent = eur(total - depositNow);
+        checkoutBtn.textContent = dict.pay_deposit_btn;
+      } else {
+        depositBox.style.display = 'none';
+        checkoutBtn.textContent = dict.checkout;
+      }
+    }
+
+    function toggleCart(open) { document.getElementById('cartDrawer').classList.toggle('open', open); }
+
+    /* ---------------- Customer account (login/signup + order tracking) ---------------- */
+    let currentCustomer = JSON.parse(localStorage.getItem('musafir_customer') || 'null');
+    let accountMode = 'login';
+
+    function renderAccountBar() {
+      const dict = I18N[getLang()];
+      const bar = document.getElementById('accountBar');
+      if (currentCustomer) {
+        bar.innerHTML = `
+          <span>👋 ${dict.cust_logged_in_as} <strong>${currentCustomer.name}</strong></span>
+          <button class="btn btn-ghost btn-sm" onclick="openMyOrders()">${dict.my_orders_btn}</button>
+          <button class="btn btn-ghost btn-sm" onclick="logoutCustomer()">${dict.cust_logout}</button>`;
+      } else {
+        bar.innerHTML = `<button class="btn btn-primary btn-sm" onclick="openAccountModal('login')">👤 ${dict.cust_login_btn}</button>`;
+      }
+    }
+
+    function openAccountModal(mode) {
+      accountMode = mode;
+      const dict = I18N[getLang()];
+      document.getElementById('accountModalTitle').textContent = mode === 'login' ? dict.cust_login_title : dict.cust_signup_title;
+      document.getElementById('accNameField').style.display = mode === 'signup' ? 'block' : 'none';
+      document.getElementById('accCityField').style.display = mode === 'signup' ? 'block' : 'none';
+      document.getElementById('accountModeSwitch').textContent = mode === 'login' ? dict.cust_switch_to_signup : dict.cust_switch_to_login;
+      document.getElementById('accountError').style.display = 'none';
+      document.getElementById('accountModal').classList.add('open');
+    }
+    function closeAccountModal() { document.getElementById('accountModal').classList.remove('open'); }
+    function toggleAccountMode(e) { e.preventDefault(); openAccountModal(accountMode === 'login' ? 'signup' : 'login'); }
+
+    async function submitAccountForm(e) {
+      e.preventDefault();
+      const dict = I18N[getLang()];
+      const err = document.getElementById('accountError');
+      const phone = document.getElementById('accPhone').value.trim();
+      const password = document.getElementById('accPassword').value;
+      err.style.display = 'none';
+      try {
+        if (accountMode === 'login') {
+          const cust = await window.MusafirDB.loginCustomer(phone, password);
+          if (!cust) { err.textContent = dict.invalid_login; err.style.display = 'block'; return false; }
+          currentCustomer = cust;
+        } else {
+          const name = document.getElementById('accName').value.trim();
+          const city = document.getElementById('accCity').value.trim();
+          currentCustomer = await window.MusafirDB.signUpCustomer({ name, phone, city, password });
+          toast(t('signup_success') + ' 🎉');
+        }
+        localStorage.setItem('musafir_customer', JSON.stringify(currentCustomer));
+        renderAccountBar();
+        closeAccountModal();
+        e.target.reset();
+      } catch (err2) {
+        err.textContent = err2.message === 'PHONE_ALREADY_REGISTERED' ? dict.phone_taken : dict.invalid_login;
+        err.style.display = 'block';
+      }
+      return false;
+    }
+
+    function logoutCustomer() {
+      currentCustomer = null;
+      localStorage.removeItem('musafir_customer');
+      renderAccountBar();
+    }
+
+    async function openMyOrders() {
+      const dict = I18N[getLang()];
+      const orders = await window.MusafirDB.getOrdersForCustomer(currentCustomer.id);
+      document.getElementById('ordersList').innerHTML = orders.length ? orders.map(o => `
+        <div class="panel" style="margin-bottom:.8rem">
+          <div class="panel-pad">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.4rem">
+              <strong>${o.id.slice(0,8).toUpperCase()}</strong>
+              <span class="status s-${o.status}">${dict['st_'+o.status] || o.status}</span>
+            </div>
+            <div style="color:var(--muted);font-size:.85rem;margin-bottom:.5rem">${o.items.map(i=>i.title+' × '+i.qty).join(', ')} — ${eur(o.total)}</div>
+            ${(o.messages||[]).map(m => `<div style="font-size:.82rem;margin-bottom:.3rem"><strong>${m.from === 'customer' ? dict.fld_customer : dict.sold_by}:</strong> ${m.text}</div>`).join('')}
+            <div style="display:flex;gap:.5rem;margin-top:.5rem">
+              <input placeholder="${dict.order_msg_placeholder}" id="msg_${o.id}" style="flex:1;padding:.5rem .7rem;border:1px solid var(--line);border-radius:10px" />
+              <button class="btn btn-ghost btn-sm" onclick="sendOrderMessage('${o.id}')">${dict.order_send_msg}</button>
+            </div>
+          </div>
+        </div>`).join('') : `<p style="color:var(--muted)">${dict.order_none}</p>`;
+      document.getElementById('ordersModal').classList.add('open');
+    }
+
+    async function sendOrderMessage(orderId) {
+      const input = document.getElementById('msg_' + orderId);
+      const text = input.value.trim();
+      if (!text) return;
+      await window.MusafirDB.addOrderMessage(orderId, 'customer', text);
+      toast(t('order_msg_sent') + ' ✅');
+      openMyOrders();
+    }
+
+    async function checkout() {
+      if (!Object.keys(cart).length) return;
+      if (!currentCustomer) { toast(t('login_required') + ' 🔒'); openAccountModal('login'); return; }
+      const items = Object.keys(cart).map(id => {
+        const m = MENU.find(x => x.id === id);
+        return { id, title: m[getLang()].title, qty: cart[id], price: getEffectivePrice(m) };
+      });
+      const sub = items.reduce((a, i) => a + i.price * i.qty, 0);
+      const isPickup = document.getElementById('fulfilSelect').value === 'pickup';
+      const deliv = isPickup ? 0 : (sub ? DELIVERY_FEE : 0);
+      const orderId = await window.MusafirDB.createOrder({
+        customerId: currentCustomer.id,
+        customerName: currentCustomer.name,
+        items, subtotal: sub, delivery: deliv, total: sub + deliv,
+        fulfil: document.getElementById('fulfilSelect').value,
+        time: document.getElementById('timeSelect').value,
+        pay: document.getElementById('paySelect').value,
+      });
+      toast(t('order_placed') + orderId.slice(0, 8).toUpperCase());
+      for (const k in cart) delete cart[k];
+      updateCart(); toggleCart(false);
+    }
+
+    renderCitySelect(); renderCats(); renderMenu(); updateCart(); renderAccountBar();
+    document.addEventListener('langchange', () => { renderCitySelect(); renderCats(); renderMenu(); updateCart(); renderAccountBar(); });
+    document.addEventListener('musafir-cloud-ready', () => { renderMenu(); updateCart(); });
+  </script>
+</body>
+</html>
