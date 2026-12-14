@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { AppProvider } from "../context";
+import { Analytics } from "@vercel/analytics/next";
 
 export const metadata: Metadata = {
   title: "Musafir Cafe, Hamburg | মুসাফির ক্যাফে, হামবুর্গ",
@@ -17,6 +18,7 @@ export default function RootLayout({
     <html lang="bn">
       <body className="min-h-screen antialiased">
         <AppProvider>{children}</AppProvider>
+        <Analytics />
       </body>
     </html>
   );
