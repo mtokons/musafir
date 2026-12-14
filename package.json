@@ -11,6 +11,7 @@
     "test:firebase": "tsc --target es2020 --module commonjs --moduleResolution node --esModuleInterop --skipLibCheck --noEmit false --outDir node_modules/.cache/musafir-tests tests/order-integration.test.ts && firebase emulators:exec --project demo-musafir --only auth,firestore 'FIREBASE_PROJECT_ID=demo-musafir node --test node_modules/.cache/musafir-tests/tests/order-integration.test.js'"
   },
   "dependencies": {
+    "@vercel/analytics": "^2.0.1",
     "firebase": "^11.0.0",
     "firebase-admin": "^13.0.0",
     "lucide-react": "^0.460.0",
