@@ -1,0 +1,55 @@
+rules_version = '2';
+// NOTE: This project does not yet have Firebase Authentication enabled (Identity Platform
+// requires billing on this account), so these rules cannot distinguish "admin" from "public"
+// requests. Reads/writes are scoped as narrowly as possible without real auth:
+//  - menuItems & settings/discounts: public read (needed by buyer/cook pages), public write
+//    (the admin panel is the only UI that calls these writes today).
+//  - cooks & buyers: public create only (registration forms) — no public list/read/update/delete,
+//    so registered personal data cannot be browsed back out through the client SDK.
+//  - admins/{username}: read-only by exact document id (only exposes a password hash, never
+//    plaintext), no client writes — the hash is provisioned via a trusted server-side script.
+//  - customers/{phone}: same get/create-only pattern as admins, used for buyer login/signup.
+//  - orders: list/read/create/update all public (no auth to scope "my order" to one customer),
+//    so order contents (items, totals, messages) are visible to anyone with the client SDK —
+//    acceptable for this demo, but should move behind real auth before handling sensitive data.
+//  - communityEvents & settings/weeklyFeature: public read/write, same as menuItems.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /menuItems/{itemId} {
+      allow read: if true;
+      allow write: if true;
+    }
+    match /settings/{docId} {
+      allow read: if true;
+      allow write: if true;
+    }
+    match /cooks/{cookId} {
+      allow create: if true;
+      allow read, update, delete: if false;
+    }
+    match /subBrands/{subBrandKey} {
+      allow get, create: if true;
+      allow list, update, delete: if false;
+    }
+    match /buyers/{buyerId} {
+      allow create: if true;
+      allow read, update, delete: if false;
+    }
+    match /admins/{username} {
+      allow get: if true;
+      allow list, write: if false;
+    }
+    match /customers/{phone} {
+      allow get, create: if true;
+      allow list, update, delete: if false;
+    }
+    match /orders/{orderId} {
+      allow read, create, update: if true;
+      allow delete: if false;
+    }
+    match /communityEvents/{eventId} {
+      allow read: if true;
+      allow write: if true;
+    }
+  }
+}

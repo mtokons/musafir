@@ -1,0 +1,30 @@
+{
+  "name": "musafir-cafe-hamburg",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Musafir Cafe, Hamburg — Non-commercial, community-based halal food sharing & supply platform (Bengali / German).",
+  "scripts": {
+    "dev": "next dev --turbopack",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "test:firebase": "tsc --target es2020 --module commonjs --moduleResolution node --esModuleInterop --skipLibCheck --noEmit false --outDir node_modules/.cache/musafir-tests tests/order-integration.test.ts && firebase emulators:exec --project demo-musafir --only auth,firestore 'FIREBASE_PROJECT_ID=demo-musafir node --test node_modules/.cache/musafir-tests/tests/order-integration.test.js'"
+  },
+  "dependencies": {
+    "firebase": "^11.0.0",
+    "firebase-admin": "^13.0.0",
+    "lucide-react": "^0.460.0",
+    "next": "^15.1.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.0.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.0"
+  }
+}

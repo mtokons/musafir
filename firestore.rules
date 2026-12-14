@@ -1,55 +1,127 @@
 rules_version = '2';
-// NOTE: This project does not yet have Firebase Authentication enabled (Identity Platform
-// requires billing on this account), so these rules cannot distinguish "admin" from "public"
-// requests. Reads/writes are scoped as narrowly as possible without real auth:
-//  - menuItems & settings/discounts: public read (needed by buyer/cook pages), public write
-//    (the admin panel is the only UI that calls these writes today).
-//  - cooks & buyers: public create only (registration forms) — no public list/read/update/delete,
-//    so registered personal data cannot be browsed back out through the client SDK.
-//  - admins/{username}: read-only by exact document id (only exposes a password hash, never
-//    plaintext), no client writes — the hash is provisioned via a trusted server-side script.
-//  - customers/{phone}: same get/create-only pattern as admins, used for buyer login/signup.
-//  - orders: list/read/create/update all public (no auth to scope "my order" to one customer),
-//    so order contents (items, totals, messages) are visible to anyone with the client SDK —
-//    acceptable for this demo, but should move behind real auth before handling sensitive data.
-//  - communityEvents & settings/weeklyFeature: public read/write, same as menuItems.
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /menuItems/{itemId} {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function ownProfile(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "admin";
+    }
+
+    function approvedSeller() {
+      return signedIn()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "seller"
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.approved == true;
+    }
+
+    match /users/{userId} {
+      allow create: if ownProfile(userId)
+        && request.resource.data.role == "buyer"
+        && request.resource.data.approved == true
+        && request.resource.data.keys().hasOnly([
+          "uid", "name", "email", "phone", "district", "role", "approved"
+        ]);
+      allow get: if ownProfile(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow update: if (isAdmin()
+          && (request.resource.data.role != "seller"
+            || resource.data.role == "seller"
+            || resource.data.sellerContacted == true))
+        || (ownProfile(userId)
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(["name", "phone", "district", "sellerRequested"])
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(["sellerRequested"])
+            || request.resource.data.sellerRequested == true));
+      allow delete: if isAdmin();
+    }
+
+    match /menus/{dishId} {
       allow read: if true;
-      allow write: if true;
+      allow create: if (approvedSeller() || isAdmin())
+        && request.resource.data.sellerId == request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          "id", "title", "description", "tradition", "history", "taste", "category", "spice",
+          "image", "basePrice", "fee", "prep", "sellerId", "alias", "addons", "available", "variants", "illustrative"
+        ]);
+      allow update: if isAdmin()
+        || (approvedSeller()
+          && resource.data.sellerId == request.auth.uid
+          && request.resource.data.sellerId == request.auth.uid
+          && request.resource.data.keys().hasOnly([
+            "id", "title", "description", "tradition", "history", "taste", "category", "spice",
+            "image", "basePrice", "fee", "prep", "sellerId", "alias", "addons", "available", "availability", "variants", "illustrative"
+          ])
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["available", "availability"]));
+      allow delete: if isAdmin() || (approvedSeller() && resource.data.sellerId == request.auth.uid);
     }
-    match /settings/{docId} {
-      allow read: if true;
-      allow write: if true;
+
+    match /wishlist/{wishId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.buyerId == request.auth.uid
+        && request.resource.data.status == "open";
+      allow update: if isAdmin()
+        || (approvedSeller()
+          && resource.data.status == "open"
+          && request.resource.data.status == "accepted"
+          && request.resource.data.acceptedBy == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(["status", "alias", "acceptedBy"]));
+      allow delete: if isAdmin();
     }
-    match /cooks/{cookId} {
-      allow create: if true;
-      allow read, update, delete: if false;
-    }
-    match /subBrands/{subBrandKey} {
-      allow get, create: if true;
-      allow list, update, delete: if false;
-    }
-    match /buyers/{buyerId} {
-      allow create: if true;
-      allow read, update, delete: if false;
-    }
-    match /admins/{username} {
-      allow get: if true;
-      allow list, write: if false;
-    }
-    match /customers/{phone} {
-      allow get, create: if true;
-      allow list, update, delete: if false;
-    }
+
     match /orders/{orderId} {
-      allow read, create, update: if true;
-      allow delete: if false;
+      // Orders are created only by the authenticated server endpoint after pricing validation.
+      allow create: if false;
+      allow get, list: if isAdmin()
+        || (signedIn() && resource.data.buyerId == request.auth.uid)
+        || (approvedSeller() && request.auth.uid in resource.data.sellerIds);
+      allow update: if isAdmin()
+        || (approvedSeller()
+          && request.auth.uid in resource.data.sellerIds
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["sellerStatuses"])
+          && request.resource.data.sellerStatuses.diff(resource.data.get("sellerStatuses", {}))
+            .affectedKeys().hasOnly([request.auth.uid])
+          && request.resource.data.sellerStatuses[request.auth.uid] in [
+            "pending", "accepted", "preparing", "ready", "completed", "cancelled"
+          ]);
+      allow delete: if isAdmin();
     }
-    match /communityEvents/{eventId} {
+
+    match /ledger/{entryId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /messages/{messageId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.senderUid == request.auth.uid
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 1000;
+      allow update, delete: if isAdmin();
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if isAdmin()
+        || (signedIn() && resource.data.targetUid == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly([
+          "targetUid", "targetRole", "message", "orderId", "createdAt"
+        ])
+        && request.resource.data.message is string
+        && request.resource.data.message.size() <= 240;
+      allow update, delete: if isAdmin();
+    }
+
+    match /settings/{settingId} {
       allow read: if true;
-      allow write: if true;
+      allow write: if isAdmin();
     }
   }
 }

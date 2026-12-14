@@ -1,0 +1,103 @@
+export type Locale = "bn" | "de";
+export type Role = "buyer" | "seller" | "admin";
+export type Tab = "menu" | "custom" | "wishlist" | "orders" | "seller" | "admin";
+export type PaymentStatus = "Pending" | "Completed" | "Cancelled";
+export type CookOrderStatus = "pending" | "accepted" | "preparing" | "ready" | "completed" | "cancelled";
+export type DishAvailability = "available" | "coming_soon" | "out_of_stock";
+export type DeliveryStatus = "awaiting_coordination" | "confirmed" | "out_for_delivery" | "delivered" | "cancelled";
+
+export interface Localized {
+  bn: string;
+  de: string;
+}
+
+export interface Addon {
+  id: string;
+  name: Localized;
+  price: number;
+}
+
+export interface DishVariant {
+  id: string;
+  name: Localized;
+  price: number;
+}
+
+export interface Dish {
+  id: string;
+  title: Localized;
+  description: Localized;
+  tradition?: Localized;
+  history: Localized;
+  taste: Localized;
+  category: "curry" | "biryani" | "bread" | "snack" | "sweet";
+  spice: 1 | 2 | 3;
+  image: string;
+  basePrice: number;
+  fee: number;
+  prep: Localized;
+  sellerId: string;
+  alias: string;
+  addons: Addon[];
+  available: boolean;
+  availability?: DishAvailability;
+  variants?: DishVariant[];
+  illustrative?: boolean;
+}
+
+export interface CartLine {
+  dish: Dish;
+  addons: Addon[];
+  quantity: number;
+  variant?: DishVariant;
+}
+
+export interface CommunityUser {
+  uid: string;
+  name: string;
+  email: string;
+  phone: string;
+  district: string;
+  role: Role;
+  alias?: string;
+  approved: boolean;
+  sellerRequested?: boolean;
+  sellerContacted?: boolean;
+}
+
+export interface CommunityOrder {
+  id: string;
+  code: string;
+  buyerId: string;
+  buyerName: string;
+  buyerPhone: string;
+  items: CartLine[];
+  total: number;
+  feeTotal: number;
+  fulfilment: "pickup" | "delivery";
+  requestedFor?: string;
+  deliveryStatus?: DeliveryStatus;
+  note: string;
+  status: string;
+  sellerStatuses?: Record<string, CookOrderStatus>;
+  payment: PaymentStatus;
+  date: string;
+}
+
+export interface Wish {
+  id: string;
+  dish: string;
+  description: string;
+  date: string;
+  status: "open" | "accepted";
+  alias?: string;
+}
+
+export interface LedgerRecord {
+  id: string;
+  kind: "sale" | "fee" | "expense";
+  detail: string;
+  amount: number;
+  payment: PaymentStatus;
+  cook: string;
+}
