@@ -1,6 +1,6 @@
 export type Locale = "bn" | "de";
 export type Role = "buyer" | "seller" | "admin";
-export type Tab = "menu" | "custom" | "wishlist" | "orders" | "seller" | "admin";
+export type Tab = "menu" | "book" | "custom" | "wishlist" | "orders" | "seller" | "admin";
 export type PaymentStatus = "Pending" | "Completed" | "Cancelled";
 export type CookOrderStatus = "pending" | "accepted" | "preparing" | "ready" | "completed" | "cancelled";
 export type DishAvailability = "available" | "coming_soon" | "out_of_stock";
@@ -43,6 +43,10 @@ export interface Dish {
   availability?: DishAvailability;
   variants?: DishVariant[];
   illustrative?: boolean;
+  /** Minimum order quantity, e.g. 2 for "min. 2 kg" specials. */
+  minQuantity?: number;
+  /** Unit label shown next to the price, e.g. "kg". */
+  unit?: Localized;
 }
 
 export interface CartLine {

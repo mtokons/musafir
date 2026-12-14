@@ -5,11 +5,11 @@ import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { getFirestore as getAdminFirestore } from "firebase-admin/firestore";
 import { deleteApp, initializeApp } from "firebase/app";
 import { connectAuthEmulator, getAuth, signInWithEmailAndPassword } from "firebase/auth";
-import { connectFirestoreEmulator, doc, getDoc, getFirestore, updateDoc } from "firebase/firestore";
-import { POST } from "../src/app/api/orders/route";
+import { collection, connectFirestoreEmulator, doc, getDoc, getFirestore, setDoc, updateDoc, writeBatch } from "firebase/firestore";
+import { validateOrderLines } from "../src/lib/order-validation";
 import type { CommunityOrder, Dish } from "../src/types";
 
-test("scheduled delivery order, visibility, and admin delivery updates work with Firebase emulators", async () => {
+test("browser-written orders are restricted by rules; visibility and admin delivery updates work with Firebase emulators", async () => {
   const projectId = process.env.FIREBASE_PROJECT_ID;
   const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
   const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -44,22 +44,37 @@ test("scheduled delivery order, visibility, and admin delivery updates work with
       const credential = await signInWithEmailAndPassword(auth, users[index].email, users[index].password);
       const firestore = getFirestore(client);
       connectFirestoreEmulator(firestore, "127.0.0.1", 8080);
-      return { firestore, token: await credential.user.getIdToken() };
+      await credential.user.getIdToken();
+      return { firestore };
     }));
 
     const formatter = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit" });
     const parts = Object.fromEntries(formatter.formatToParts(new Date(Date.now() + 7 * 86400_000)).map(part => [part.type, part.value]));
     const requestedFor = `${parts.year}-${parts.month}-${parts.day}T12:00`;
-    const body = { items: [{ dishId: "dish", quantity: 1, addonIds: [] }], expectedTotalCents: 1100, fulfilment: "delivery", note: "test", requestedFor };
-    const submit = (value: object, token = sessions[0].token) => POST(new Request("http://localhost/api/orders", {
-      method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(value),
-    }));
+    const priced = validateOrderLines([{ dishId: "dish", quantity: 1, addonIds: [] }], new Map([["dish", dish]]));
+    const orderRef = doc(collection(sessions[0].firestore, "orders"));
+    const order: CommunityOrder = {
+      id: orderRef.id, code: `MCH-${orderRef.id.slice(0, 8).toUpperCase()}`, buyerId: "buyer", buyerName: "buyer", buyerPhone: "000000",
+      items: priced.lines, total: priced.totalCents / 100, feeTotal: priced.feeCents / 100, fulfilment: "delivery", note: "test",
+      requestedFor, deliveryStatus: "awaiting_coordination", sellerStatuses: { seller: "pending" }, payment: "Pending", status: "pending",
+      date: new Date().toISOString(),
+    };
+    const record = { ...order, sellerIds: priced.sellerIds };
 
-    assert.equal((await submit({ ...body, requestedFor: "2020-01-01T12:00" })).status, 400);
-    assert.equal((await submit({ ...body, expectedTotalCents: 1 })).status, 409);
-    const response = await submit(body);
-    assert.equal(response.status, 201);
-    const { order } = await response.json() as { order: CommunityOrder };
+    // Another user cannot place an order on the buyer's behalf, and buyers cannot pre-approve their own order.
+    await assert.rejects(setDoc(doc(sessions[2].firestore, "orders", order.id), record), { code: "permission-denied" });
+    await assert.rejects(setDoc(orderRef, { ...record, status: "completed" }), { code: "permission-denied" });
+    await assert.rejects(setDoc(orderRef, { ...record, payment: "Completed" }), { code: "permission-denied" });
+    await assert.rejects(setDoc(orderRef, { ...record, discount: 5 }), { code: "permission-denied" });
+
+    const batch = writeBatch(sessions[0].firestore);
+    batch.set(orderRef, record);
+    for (const alert of [
+      { targetUid: "buyer", targetRole: "buyer", message: `Order ${order.code} submitted.` },
+      { targetUid: "seller", targetRole: "seller", message: `New pre-order ${order.code}.` },
+      { targetRole: "admin", message: `New pre-order ${order.code}.` },
+    ]) batch.set(doc(collection(sessions[0].firestore, "notifications")), { ...alert, orderId: order.id, createdAt: order.date });
+    await batch.commit();
     assert.equal(order.requestedFor, requestedFor);
     assert.equal(order.deliveryStatus, "awaiting_coordination");
     assert.equal(order.total, 11);

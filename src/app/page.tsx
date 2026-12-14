@@ -13,9 +13,14 @@ import { availabilityLabel, dishAvailability, dishAvailabilityOptions } from "..
 import { deliveryStatusLabel, deliveryStatuses, formatRequestedFor, validateRequestedFor } from "../lib/order-fulfilment";
 import type { CommunityOrder, Dish, Tab } from "../types";
 import { CustomMenuPage } from "../components/CustomMenuPage";
+import { AppearanceSettings, OrderPriceFlag, PlatformFeeSettings, ProductManager, SalesMonitor } from "../components/AdminTools";
+import { MenuBook } from "../components/MenuBook";
+import { PromoTicker, SpecialSpotlight } from "../components/SpecialSpotlight";
+import { useScrollReveal } from "../lib/use-scroll-reveal";
 import { BuyerOrders } from "../components/BuyerOrders";
 import { SellerOrders } from "../components/SellerOrders";
 import { makeMysteryBox } from "../data";
+import { includedPlatformFee, platformFeeFor } from "../lib/platform-fee";
 
 const categories = ["all", "curry", "biryani", "bread", "snack", "sweet"] as const;
 const euro = (value: number) => `€${value.toFixed(2)}`;
@@ -39,8 +44,11 @@ export default function HomePage() {
   const sportsDishes = useMemo(() => dishes.filter(d => (d.category === "biryani" || d.category === "snack") && d.available && dishAvailability(d) === "available").slice(0, 6), [dishes]);
   const total = cartTotalCents(cart) / 100;
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(""), 3200); };
+  const openMenuBook = () => { setTab("book"); setMobileMenu(false); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  useScrollReveal(tab);
   const nav: { id: Tab; label: string }[] = [
     { id: "menu", label: t("menu") },
+    { id: "book", label: locale === "bn" ? "মেনু বুক" : "Menübuch" },
     { id: "custom", label: locale === "bn" ? "নিজের মেনু" : "Menü zusammenstellen" },
     { id: "wishlist", label: t("wishes") },
     ...(user?.role === "buyer" ? [{ id: "orders" as const, label: locale === "bn" ? "আমার অর্ডার" : "Meine Bestellungen" }] : []),
@@ -56,7 +64,7 @@ export default function HomePage() {
           <span><strong>{t("brand")}</strong><small>HAMBURG · COMMUNITY TABLE</small></span>
         </a>
         <nav className={`main-nav ${mobileMenu ? "nav-open" : ""}`} aria-label="Main navigation">
-          {nav.map(item => <button key={item.id} className={tab === item.id ? "nav-link selected" : "nav-link"} onClick={() => { setTab(item.id); setMobileMenu(false); }}>{item.label}</button>)}
+          {nav.map(item => <button key={item.id} className={tab === item.id ? "nav-link selected" : "nav-link"} onClick={() => { setTab(item.id); setMobileMenu(false); }}>{item.label}{item.id === "book" && <i className="nav-new">NEW</i>}</button>)}
         </nav>
         <div className="top-actions">
           <button className="locale-switch" aria-label="Switch language" onClick={() => setLocale(locale === "bn" ? "de" : "bn")}>
@@ -71,6 +79,7 @@ export default function HomePage() {
           <button className="mobile-menu" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Open menu"><MenuIcon size={20} /></button>
         </div>
       </header>
+      <PromoTicker locale={locale} onOpen={openMenuBook} />
 
       {tab === "menu" && <>
         {demo && <div className="preview-notice">{locale === "bn" ? "এটি স্থানীয় ডেমো · খাবার ও দাম উদাহরণ মাত্র · বাস্তব অর্ডারের জন্য নয়" : "Lokale Demo · Gerichte und Preise sind Beispiele · Keine echten Bestellungen"}</div>}
@@ -88,6 +97,7 @@ export default function HomePage() {
           </div>
           <div className="hero-bottom"><span>01 — 05</span><span className="hero-line" /><span>MADE WITH CARE IN HAMBURG</span></div>
         </section>
+        <SpecialSpotlight locale={locale} onOpen={openMenuBook} />
         <section className="sports-promo" aria-labelledby="sports-title">
           <div className="sports-copy">
             <span className="sports-kicker">{locale === "bn" ? "ইনডোর ক্রিকেট · খাবারের আড্ডা" : "INDOOR-CRICKET · GEMEINSAM GENIESSEN"}</span>
@@ -165,6 +175,7 @@ export default function HomePage() {
       </>}
 
       {tab === "wishlist" && <WishlistPage onLogin={() => setAuthOpen(true)} notify={notify} />}
+      {tab === "book" && <MenuBook locale={locale} />}
       {tab === "custom" && <CustomMenuPage onCart={() => setCartOpen(true)} onWishlist={() => setTab("wishlist")} notify={notify} />}
       {tab === "orders" && <BuyerOrders onLogin={() => setAuthOpen(true)} onMenu={() => setTab("menu")} />}
       {tab === "seller" && <SellerPage onLogin={() => setAuthOpen(true)} notify={notify} />}
@@ -207,7 +218,7 @@ function DishCard({ dish, index, locale, onAdd, onDetail, expanded, maxBudgetCen
       <span className={`availability-badge ${availability}`}>{availabilityLabel(availability, locale)}</span>
       <p className="dish-desc">{dish.description[locale]}</p>
       {dish.variants && <><label className="variant-select">{locale === "bn" ? "বক্সের বাজেট বেছে নিন" : "Box-Budget auswählen"}<select value={variant?.id ?? ""} onChange={event => setVariantId(event.target.value)}>{options?.map(option => <option key={option.id} value={option.id}>{option.name[locale]} · {euro(option.price)}</option>)}</select></label><p className="allergy-notice">{dish.taste[locale]}</p></>}
-      <div className="dish-bottom"><span className="dish-price">{euro(variant?.price ?? dish.basePrice + dish.fee)}<small> / {locale === "bn" ? "পরিবেশন" : "Portion"}</small></span><button className="add-button" disabled={availability !== "available" || !dish.available || Boolean(dish.variants && !variant)} onClick={() => onAdd(filteredAddons, variant?.id)}><Plus size={16} />{availability === "available" ? (locale === "bn" ? "যোগ করুন" : "Hinzufügen") : availabilityLabel(availability, locale)}</button></div>
+      <div className="dish-bottom"><span className="dish-price">{(variant?.price ?? dish.basePrice + dish.fee) > 0 ? euro(variant?.price ?? dish.basePrice + dish.fee) : (locale === "bn" ? "দাম শীঘ্রই" : "Preis folgt")}<small> / {dish.unit ? dish.unit[locale] : (locale === "bn" ? "পরিবেশন" : "Portion")}{dish.minQuantity && dish.minQuantity > 1 ? ` · ${locale === "bn" ? "মিনিমাম" : "min."} ${dish.minQuantity}` : ""}</small></span><button className="add-button" disabled={availability !== "available" || !dish.available || Boolean(dish.variants && !variant)} onClick={() => onAdd(filteredAddons, variant?.id)}><Plus size={16} />{availability === "available" ? (locale === "bn" ? "যোগ করুন" : "Hinzufügen") : availabilityLabel(availability, locale)}</button></div>
       <div className="dish-time"><Clock3 size={13} />{dish.prep[locale]}</div>
       {expanded && <div className="dish-details">
         <div className="detail-columns"><div><h4>{t("history")}</h4><p>{dish.history[locale]}</p></div><div><h4>{t("taste")}</h4><p>{dish.taste[locale]}</p></div></div>
@@ -307,7 +318,7 @@ function WishlistPage({ onLogin, notify }: { onLogin: () => void; notify: (messa
 }
 
 function SellerPage({ onLogin, notify }: { onLogin: () => void; notify: (message: string) => void }) {
-  const { t, locale, user, addDish, wishes, acceptWish, requestSeller, platformFee } = useApp();
+  const { t, locale, user, addDish, wishes, acceptWish, requestSeller, siteSettings } = useApp();
   const [applicationError, setApplicationError] = useState("");
   const [applicationBusy, setApplicationBusy] = useState(false);
   const [traditionBn, setTraditionBn] = useState("");
@@ -315,6 +326,7 @@ function SellerPage({ onLogin, notify }: { onLogin: () => void; notify: (message
   const [publishError, setPublishError] = useState("");
   const [publishing, setPublishing] = useState(false);
   const [title, setTitle] = useState(""); const [titleDe, setTitleDe] = useState(""); const [description, setDescription] = useState(""); const [descriptionDe, setDescriptionDe] = useState(""); const [historyBn, setHistoryBn] = useState(""); const [historyDe, setHistoryDe] = useState(""); const [tasteBn, setTasteBn] = useState(""); const [tasteDe, setTasteDe] = useState(""); const [base, setBase] = useState("8"); const [prep, setPrep] = useState(locale === "bn" ? "আগামীকাল · ১২:০০–১৪:০০" : "Morgen · 12:00–14:00"); const [category, setCategory] = useState<Dish["category"]>("curry"); const [image, setImage] = useState("/images/kala-bhuna.jpg"); const [spice, setSpice] = useState<Dish["spice"]>(2); const [addonName, setAddonName] = useState(""); const [addonNameDe, setAddonNameDe] = useState(""); const [addonPrice, setAddonPrice] = useState("");
+  const platformFee = platformFeeFor(Number(base || 0), siteSettings.feePercent);
   if (!user) return <AccessNotice title={t("sellerTitle")} body={t("sellerText")} onLogin={onLogin} />;
   if (user.role === "buyer") return <main className="interior-page"><div className="interior-heading"><span className="section-kicker">FOR OUR HOME COOKS</span><h1>{t("sellerTitle")}</h1><p>{t("sellerText")}</p></div><div className="application-card"><span className="access-icon"><HandHeart size={23} /></span><div><h2>{locale === "bn" ? "আপনার রান্না ভাগ করে নিন" : "Teilen Sie Ihre Küche"}</h2><p>{user.sellerRequested ? (locale === "bn" ? "আপনার আবেদন জমা হয়েছে। অ্যাডমিন আপনার দেওয়া যোগাযোগের মাধ্যমে কথা বলবেন। অনুমোদনের পর কুক পোর্টাল ব্যবহার করতে পারবেন।" : "Ihr Antrag ist eingegangen. Die Administration kontaktiert Sie über Ihre angegebenen Kontaktdaten. Nach Freigabe erhalten Sie Zugang.") : (locale === "bn" ? "কুক হিসেবে সরাসরি যোগ দেওয়া যায় না। আবেদন পাঠালে অ্যাডমিন আপনার সঙ্গে যোগাযোগ করবেন।" : "Ein direkter Beitritt als Koch ist nicht möglich. Nach Ihrer Bewerbung kontaktiert Sie die Administration.")}</p>{applicationError && <p className="form-error" role="alert">{applicationError}</p>}{!user.sellerRequested && <button className="button button-dark" disabled={applicationBusy} onClick={async () => { setApplicationBusy(true); setApplicationError(""); try { await requestSeller(); } catch (error) { setApplicationError(error instanceof Error ? error.message : "Request failed."); } finally { setApplicationBusy(false); } }}>{locale === "bn" ? "কুক হিসেবে আবেদন করুন" : "Kochkonto beantragen"}<ArrowRight size={16} /></button>}</div></div></main>;
   const seller = user;
@@ -335,7 +347,7 @@ function SellerPage({ onLogin, notify }: { onLogin: () => void; notify: (message
       tradition: { bn: traditionBn.trim(), de: traditionDe.trim() },
       history: { bn: historyBn, de: historyDe },
       taste: { bn: tasteBn, de: tasteDe }, category, spice,
-      image, basePrice: Number(base), fee: platformFee,
+      image, basePrice: Number(base), fee: platformFeeFor(Number(base), siteSettings.feePercent),
       prep: { bn: prep, de: prep }, sellerId: seller.uid, alias: seller.alias || "Kitchen #HH-01",
       addons: addonName.trim() ? [{ id: `addon-${Date.now()}`, name: { bn: addonName.trim(), de: addonNameDe.trim() || addonName.trim() }, price: Number(addonPrice) }] : [],
       available: true,
@@ -349,7 +361,7 @@ function SellerPage({ onLogin, notify }: { onLogin: () => void; notify: (message
   return <main className="interior-page"><div className="interior-heading"><span className="section-kicker">FOR OUR HOME COOKS</span><h1>{t("sellerTitle")}</h1><p>{t("sellerText")}</p><span className="alias-tag"><ShieldCheck size={14} />{user.alias || "Kitchen #HH-01"} · PRIVATE</span></div>
     <MysteryBoxPublisher />
     <section className="tradition-entry"><h2>{locale === "bn" ? "আপনার রেসিপির গল্প" : "Die Herkunft Ihres Rezepts"}</h2><p>{locale === "bn" ? "একই খাবারের আলাদা রেসিপি চিনতে যে অঞ্চল বা রন্ধন ধারা অনুসরণ করছেন তা লিখুন, যেমন ঢাকাই ঘরোয়া ধারা। নাম বা ফোন নম্বর লিখবেন না।" : "Geben Sie die Region oder Kochtradition an, um ähnliche Gerichte zu unterscheiden, z. B. Dhaka-Hausart. Bitte keinen Namen oder Telefonnummer angeben."}</p><div className="price-inputs"><label>বাংলা<input value={traditionBn} onChange={event => setTraditionBn(event.target.value)} placeholder="যেমন: ঢাকাই ঘরোয়া ধারা" /></label><label>Deutsch<input value={traditionDe} onChange={event => setTraditionDe(event.target.value)} placeholder="z. B. Dhaka-Hausart" /></label></div>{publishError && <p className="form-error" role="alert">{publishError}</p>}{publishing && <p>{locale === "bn" ? "সংরক্ষণ হচ্ছে…" : "Wird gespeichert…"}</p>}</section>
-    <div className="seller-layout"><form className="publish-form" onSubmit={publish}><h2>{locale === "bn" ? "নতুন পদ যোগ করুন" : "Gericht hinzufügen"}</h2><label>বাংলা · {locale === "bn" ? "খাবারের নাম" : "Gerichtname"}<input value={title} onChange={e => setTitle(e.target.value)} required /></label><label>Deutsch · Gerichtname<input value={titleDe} onChange={e => setTitleDe(e.target.value)} required /></label><label>{locale === "bn" ? "সংক্ষিপ্ত বিবরণ" : "Kurzbeschreibung"} · বাংলা<textarea value={description} onChange={e => setDescription(e.target.value)} rows={2} /></label><label>Kurzbeschreibung · Deutsch<textarea value={descriptionDe} onChange={e => setDescriptionDe(e.target.value)} rows={2} /></label><label>{t("history")} · বাংলা<textarea value={historyBn} onChange={e => setHistoryBn(e.target.value)} rows={2} required /></label><label>{t("history")} · Deutsch<textarea value={historyDe} onChange={e => setHistoryDe(e.target.value)} rows={2} required /></label><label>{t("taste")} · বাংলা<textarea value={tasteBn} onChange={e => setTasteBn(e.target.value)} rows={2} required /></label><label>{t("taste")} · Deutsch<textarea value={tasteDe} onChange={e => setTasteDe(e.target.value)} rows={2} required /></label><label>{locale === "bn" ? "বিভাগ" : "Kategorie"}<select value={category} onChange={e => setCategory(e.target.value as Dish["category"])}>{categories.slice(1).map(cat => <option key={cat} value={cat}>{t(cat)}</option>)}</select></label><label>{locale === "bn" ? "ঝালের মাত্রা" : "Schärfe"}<select value={spice} onChange={e => setSpice(Number(e.target.value) as Dish["spice"])}><option value={1}>{t("mild")}</option><option value={2}>{t("medium")}</option><option value={3}>{t("hot")}</option></select></label><label>{locale === "bn" ? "খাবারের ছবি" : "Gerichtebild"}<select value={image} onChange={e => setImage(e.target.value)}><option value="/images/kala-bhuna.jpg">Kala Bhuna</option><option value="/images/chicken-biryani.jpg">Chicken Biryani</option><option value="/images/vegetable-samosa.jpg">Vegetable Samosa</option><option value="/images/paratha-dal.jpg">Paratha & Dal</option><option value="/images/saffron-kheer.jpg">Saffron Kheer</option><option value="/images/dal-puri.jpg">Dal Puri</option></select></label><label>{locale === "bn" ? "অতিরিক্ত আইটেম (ঐচ্ছিক)" : "Extra (optional)"}<input value={addonName} onChange={e => setAddonName(e.target.value)} placeholder="বাংলা নাম" /></label><label>Extra · Deutsch<input value={addonNameDe} onChange={e => setAddonNameDe(e.target.value)} /></label><label>{locale === "bn" ? "অতিরিক্ত মূল্য (€)" : "Aufpreis (€)"}<input type="number" min="0.01" step="0.01" value={addonPrice} onChange={e => setAddonPrice(e.target.value)} /></label><label>{t("basePrice")}<input type="number" min="0.5" step="0.5" value={base} onChange={e => setBase(e.target.value)} required /></label><div className="final-price-row"><span>{t("basePrice")} {euro(Number(base || 0))}<small> + {t("serviceFee")} {euro(platformFee)}</small></span><b>{t("finalPrice")} {euro(Number(base || 0) + platformFee)}</b></div><label>{t("orderTime")}<input value={prep} onChange={e => setPrep(e.target.value)} /></label><button className="button button-dark wide-button">{t("publish")}<ArrowRight size={16} /></button></form>
+    <div className="seller-layout"><form className="publish-form" onSubmit={publish}><h2>{locale === "bn" ? "নতুন পদ যোগ করুন" : "Gericht hinzufügen"}</h2><label>বাংলা · {locale === "bn" ? "খাবারের নাম" : "Gerichtname"}<input value={title} onChange={e => setTitle(e.target.value)} required /></label><label>Deutsch · Gerichtname<input value={titleDe} onChange={e => setTitleDe(e.target.value)} required /></label><label>{locale === "bn" ? "সংক্ষিপ্ত বিবরণ" : "Kurzbeschreibung"} · বাংলা<textarea value={description} onChange={e => setDescription(e.target.value)} rows={2} /></label><label>Kurzbeschreibung · Deutsch<textarea value={descriptionDe} onChange={e => setDescriptionDe(e.target.value)} rows={2} /></label><label>{t("history")} · বাংলা<textarea value={historyBn} onChange={e => setHistoryBn(e.target.value)} rows={2} required /></label><label>{t("history")} · Deutsch<textarea value={historyDe} onChange={e => setHistoryDe(e.target.value)} rows={2} required /></label><label>{t("taste")} · বাংলা<textarea value={tasteBn} onChange={e => setTasteBn(e.target.value)} rows={2} required /></label><label>{t("taste")} · Deutsch<textarea value={tasteDe} onChange={e => setTasteDe(e.target.value)} rows={2} required /></label><label>{locale === "bn" ? "বিভাগ" : "Kategorie"}<select value={category} onChange={e => setCategory(e.target.value as Dish["category"])}>{categories.slice(1).map(cat => <option key={cat} value={cat}>{t(cat)}</option>)}</select></label><label>{locale === "bn" ? "ঝালের মাত্রা" : "Schärfe"}<select value={spice} onChange={e => setSpice(Number(e.target.value) as Dish["spice"])}><option value={1}>{t("mild")}</option><option value={2}>{t("medium")}</option><option value={3}>{t("hot")}</option></select></label><label>{locale === "bn" ? "খাবারের ছবি" : "Gerichtebild"}<select value={image} onChange={e => setImage(e.target.value)}><option value="/images/kala-bhuna.jpg">Kala Bhuna</option><option value="/images/chicken-biryani.jpg">Chicken Biryani</option><option value="/images/vegetable-samosa.jpg">Vegetable Samosa</option><option value="/images/paratha-dal.jpg">Paratha & Dal</option><option value="/images/saffron-kheer.jpg">Saffron Kheer</option><option value="/images/dal-puri.jpg">Dal Puri</option><option value="/images/menu/goru-bhuna.jpg">Goru Bhuna</option><option value="/images/menu/murgi-bhuna.jpg">Murgi Bhuna</option><option value="/images/menu/hash-bhuna.jpg">Hash Bhuna</option><option value="/images/menu/chicken-khichuri.jpg">Chicken Khichuri</option><option value="/images/menu/beef-tehari.jpg">Beef Tehari</option><option value="/images/menu/singara.jpg">Singara</option><option value="/images/menu/patties.jpg">Patties</option><option value="/images/menu/sandwich.jpg">Sandwich</option><option value="/images/menu/kalo-jam.jpg">Kalo Jam</option></select></label><label>{locale === "bn" ? "অতিরিক্ত আইটেম (ঐচ্ছিক)" : "Extra (optional)"}<input value={addonName} onChange={e => setAddonName(e.target.value)} placeholder="বাংলা নাম" /></label><label>Extra · Deutsch<input value={addonNameDe} onChange={e => setAddonNameDe(e.target.value)} /></label><label>{locale === "bn" ? "অতিরিক্ত মূল্য (€)" : "Aufpreis (€)"}<input type="number" min="0.01" step="0.01" value={addonPrice} onChange={e => setAddonPrice(e.target.value)} /></label><label>{t("basePrice")}<input type="number" min="0.5" step="0.5" value={base} onChange={e => setBase(e.target.value)} required /></label><div className="final-price-row"><span>{t("basePrice")} {euro(Number(base || 0))}<small> + {t("serviceFee")} {siteSettings.feePercent}% = {euro(platformFee)}</small></span><b>{t("finalPrice")} {euro(Number(base || 0) + platformFee)}</b></div><label>{t("orderTime")}<input value={prep} onChange={e => setPrep(e.target.value)} /></label><button className="button button-dark wide-button">{t("publish")}<ArrowRight size={16} /></button></form>
       <div className="seller-side"><section className="seller-tip"><span className="tip-icon"><HandHeart size={20} /></span><h3>{locale === "bn" ? "আপনার রান্নাই পরিচয়" : "Ihre Küche spricht für sich"}</h3><p>{locale === "bn" ? "ক্রেতাদের কাছে আপনার নাম বা ফোন নম্বর প্রকাশ করা হয় না। অর্ডার এলে কমিউনিটি প্রতিনিধি আপনার সঙ্গে সমন্বয় করবেন।" : "Name und Telefonnummer werden Käufer:innen nicht angezeigt. Bei einer Bestellung koordiniert unser Team die nächsten Schritte mit Ihnen."}</p></section><section className="wish-mini"><div className="board-head"><h2>{locale === "bn" ? "নতুন খাবারের অনুরোধ" : "Neue Essenswünsche"}</h2><span>{openWishes.length}</span></div>{openWishes.map(wish => <article key={wish.id} className="wish-mini-item"><div><b>{wish.dish}</b><small>{wish.description}</small></div><button onClick={() => { acceptWish(wish.id); notify(locale === "bn" ? "আপনি অনুরোধটি গ্রহণ করেছেন।" : "Wunsch übernommen."); }} aria-label={t("acceptWish")}><Check size={16} /></button></article>)}{openWishes.length === 0 && <p className="data-empty">{locale === "bn" ? "নতুন কোনো অনুরোধ নেই।" : "Keine neuen Wünsche."}</p>}</section>
         <SellerOrders />
       </div>
@@ -358,7 +370,8 @@ function SellerPage({ onLogin, notify }: { onLogin: () => void; notify: (message
 }
 
 function MysteryBoxPublisher() {
-  const { user, locale, dishes, platformFee, addDish } = useApp();
+  const { user, locale, dishes, siteSettings, addDish } = useApp();
+  const platformFee = includedPlatformFee(6, siteSettings.feePercent);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const published = dishes.some(dish => dish.sellerId === user?.uid && dish.variants?.some(variant => variant.id === "small") && dish.title.bn === "মিস্ট্রি বক্স");
@@ -376,11 +389,9 @@ function MysteryBoxPublisher() {
 }
 
 function AdminPage({ onLogin, notify }: { onLogin: () => void; notify: (message: string) => void }) {
-  const { t, locale, user, orders, ledger, dishes, updatePayment, updateOrderStatus, addExpense, sellerApplicants, markSellerContacted, approveSeller, platformFee, setPlatformFee } = useApp();
+  const { t, locale, user, orders, ledger, dishes, updatePayment, updateOrderStatus, addExpense, sellerApplicants, markSellerContacted, approveSeller } = useApp();
   const [applicationError, setApplicationError] = useState("");
   const [expense, setExpense] = useState(""); const [amount, setAmount] = useState("");
-  const [feeInput, setFeeInput] = useState(String(platformFee));
-  useEffect(() => setFeeInput(String(platformFee)), [platformFee]);
   if (!user || user.role !== "admin") return <AccessNotice title={t("adminTitle")} body={locale === "bn" ? "এই অংশটি শুধু কমিউনিটি অ্যাডমিনদের জন্য।" : "Dieser Bereich ist nur für Administrator:innen."} onLogin={onLogin} />;
   const reportLedger = isFirebaseConfigured ? [
     ...ledger.filter(row => row.kind === "expense"),
@@ -393,16 +404,16 @@ function AdminPage({ onLogin, notify }: { onLogin: () => void; notify: (message:
   const fees = reportLedger.filter(row => row.kind === "fee" && row.payment === "Completed").reduce((n, row) => n + row.amount, 0);
   const costs = Math.abs(reportLedger.filter(row => row.kind === "expense").reduce((n, row) => n + row.amount, 0));
   function saveExpense(e: FormEvent) { e.preventDefault(); addExpense(expense, Number(amount)); setExpense(""); setAmount(""); notify(locale === "bn" ? "খরচ যোগ হয়েছে।" : "Ausgabe hinzugefügt."); }
-  function savePlatformFee(e: FormEvent) { e.preventDefault(); setPlatformFee(Number(feeInput)); notify(locale === "bn" ? "সার্ভিস চার্জ আপডেট হয়েছে।" : "Servicegebühr aktualisiert."); }
   return <main className="interior-page admin-page"><div className="interior-heading"><span className="section-kicker">INTERNAL · ADMIN</span><h1>{t("adminTitle")}</h1><p>{locale === "bn" ? "কমিউনিটির অর্ডার, মূল্য ও হিসাবের সংক্ষিপ্ত চিত্র।" : "Überblick über Bestellungen, Preisgestaltung und Community-Kasse."}</p></div>
     <div className="metric-grid"><Metric label={locale === "bn" ? "সম্পন্ন বিক্রি" : "Abgeschlossene Verkäufe"} value={euro(sales)} /><Metric label={locale === "bn" ? "সার্ভিস চার্জ" : "Servicegebühren"} value={euro(fees)} /><Metric label={locale === "bn" ? "কমিউনিটি খরচ" : "Community-Ausgaben"} value={euro(costs)} /><Metric label="P&L" value={euro(fees - costs)} /></div>
     {!isFirebaseConfigured && <DemoAdminCredentials />}
-    <DishStatusManager />
-    <DishPriceManager />
+    <div className="admin-tools-grid"><PlatformFeeSettings /><AppearanceSettings /></div>
+    <ProductManager />
+    <SalesMonitor />
     <DeliveryManagement />
     <section className="application-list"><div className="board-head"><h2>{locale === "bn" ? "কুক হওয়ার আবেদন" : "Kochkonto-Anträge"}</h2><span>{sellerApplicants.length.toString().padStart(2, "0")}</span></div>{applicationError && <p className="form-error" role="alert">{applicationError}</p>}{sellerApplicants.length === 0 ? <p className="data-empty">{locale === "bn" ? "নতুন কোনো আবেদন নেই।" : "Keine offenen Anträge."}</p> : sellerApplicants.map(applicant => <div className="application-row" key={applicant.uid}><div><b>{applicant.name}</b><small>{applicant.email} · {applicant.phone} · {applicant.district}</small><small>{applicant.sellerContacted ? (locale === "bn" ? "যোগাযোগ করা হয়েছে" : "Kontaktiert") : (locale === "bn" ? "যোগাযোগের অপেক্ষায়" : "Kontakt ausstehend")}</small></div>{!applicant.sellerContacted ? <button className="button button-dark" onClick={async () => { setApplicationError(""); try { await markSellerContacted(applicant.uid); } catch (error) { setApplicationError(error instanceof Error ? error.message : "Update failed."); } }}>{locale === "bn" ? "যোগাযোগ করেছি" : "Kontakt erfolgt"}<Check size={14} /></button> : <button className="button button-dark" onClick={async () => { setApplicationError(""); try { await approveSeller(applicant.uid); } catch (error) { setApplicationError(error instanceof Error ? error.message : "Approval failed."); } }}>{locale === "bn" ? "অনুমোদন" : "Freigeben"}<Check size={14} /></button>}</div>)}</section>
-    <div className="admin-columns"><section className="data-card"><div className="board-head"><h2>{t("orders")}</h2><span>{orders.length.toString().padStart(2, "0")}</span></div>{orders.length === 0 ? <p className="data-empty">{locale === "bn" ? "এখনো কোনো অর্ডার আসেনি।" : "Noch keine Bestellungen."}</p> : orders.map(order => <div className="order-row" key={order.id}><div><b>{order.code}</b><small>{order.buyerName} · {order.buyerPhone || "—"}</small><small>{order.items.map(x => `${x.quantity} × ${x.dish.title[locale]}${x.variant ? ` (${x.variant.name[locale]} · ${euro(x.variant.price)})` : ""}`).join(", ")}</small>{order.requestedFor && <small>{locale === "bn" ? "পছন্দের সময় (নিশ্চিত নয়)" : "Wunschtermin (nicht bestätigt)"}: {formatRequestedFor(order.requestedFor)}</small>}{order.note && <small>{order.note}</small>}</div><strong>{euro(order.total)}</strong><div className="order-selects"><select aria-label="Order status" value={order.status} onChange={e => updateOrderStatus(order.id, e.target.value)}><option value="pending">{t("pending")}</option><option value="accepted">{locale === "bn" ? "গ্রহণ করা হয়েছে" : "Angenommen"}</option><option value="preparing">{locale === "bn" ? "রান্না হচ্ছে" : "In Zubereitung"}</option><option value="ready">{locale === "bn" ? "প্রস্তুত" : "Bereit"}</option><option value="completed">{t("completed")}</option><option value="cancelled">{t("cancelled")}</option></select><select aria-label={t("payment")} value={order.payment} onChange={e => updatePayment(order.id, e.target.value as CommunityOrder["payment"])}><option>Pending</option><option>Completed</option><option>Cancelled</option></select></div></div>)}</section>
-      <div className="admin-side"><section className="data-card"><div className="board-head"><h2>{t("serviceFee")}</h2><span>€</span></div><form className="expense-form" onSubmit={savePlatformFee}><input aria-label={t("serviceFee")} type="number" min="0" step="0.25" value={feeInput} onChange={event => setFeeInput(event.target.value)} required /><button className="button button-dark">{locale === "bn" ? "চার্জ সংরক্ষণ" : "Gebühr speichern"}<Check size={15} /></button></form></section>
+    <div className="admin-columns"><section className="data-card"><div className="board-head"><h2>{t("orders")}</h2><span>{orders.length.toString().padStart(2, "0")}</span></div>{orders.length === 0 ? <p className="data-empty">{locale === "bn" ? "এখনো কোনো অর্ডার আসেনি।" : "Noch keine Bestellungen."}</p> : orders.map(order => <div className="order-row" key={order.id}><div><b>{order.code}</b><small>{order.buyerName} · {order.buyerPhone || "—"}</small><small>{order.items.map(x => `${x.quantity} × ${x.dish.title[locale]}${x.variant ? ` (${x.variant.name[locale]} · ${euro(x.variant.price)})` : ""}`).join(", ")}</small>{order.requestedFor && <small>{locale === "bn" ? "পছন্দের সময় (নিশ্চিত নয়)" : "Wunschtermin (nicht bestätigt)"}: {formatRequestedFor(order.requestedFor)}</small>}{order.note && <small>{order.note}</small>}<OrderPriceFlag order={order} /></div><strong>{euro(order.total)}</strong><div className="order-selects"><select aria-label="Order status" value={order.status} onChange={e => updateOrderStatus(order.id, e.target.value)}><option value="pending">{t("pending")}</option><option value="accepted">{locale === "bn" ? "গ্রহণ করা হয়েছে" : "Angenommen"}</option><option value="preparing">{locale === "bn" ? "রান্না হচ্ছে" : "In Zubereitung"}</option><option value="ready">{locale === "bn" ? "প্রস্তুত" : "Bereit"}</option><option value="completed">{t("completed")}</option><option value="cancelled">{t("cancelled")}</option></select><select aria-label={t("payment")} value={order.payment} onChange={e => updatePayment(order.id, e.target.value as CommunityOrder["payment"])}><option>Pending</option><option>Completed</option><option>Cancelled</option></select></div></div>)}</section>
+      <div className="admin-side">
       <section className="data-card"><div className="board-head"><h2>{t("compare")}</h2><span>{dishes.length}</span></div><div className="comparison-table"><div className="comparison-head"><span>{locale === "bn" ? "পদ / কিচেন" : "Gericht / Küche"}</span><span>{locale === "bn" ? "মূল" : "Basis"}</span><span>Fee</span><span>{locale === "bn" ? "মোট" : "Gesamt"}</span></div>{dishes.map(dish => <div className="comparison-row" key={dish.id}><span><b>{dish.title[locale]}</b><small>{dish.alias}</small></span><span>{euro(dish.basePrice)}</span><span>{euro(dish.fee)}</span><strong>{euro(dish.basePrice + dish.fee)}</strong></div>)}</div></section>
       <section className="data-card"><div className="board-head"><h2>{t("addExpense")}</h2><span>€</span></div><form className="expense-form" onSubmit={saveExpense}><input value={expense} onChange={e => setExpense(e.target.value)} placeholder={locale === "bn" ? "খরচের বিবরণ" : "Beschreibung"} required /><input type="number" min="0.01" step="0.01" value={amount} onChange={e => setAmount(e.target.value)} placeholder={t("amount")} required /><button className="button button-dark">{t("addExpense")}<Plus size={15} /></button></form></section></div>
     </div>
@@ -410,23 +421,6 @@ function AdminPage({ onLogin, notify }: { onLogin: () => void; notify: (message:
   </main>;
 }
 
-function DishStatusManager() {
-  const { dishes, locale, updateDishAvailability } = useApp();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState("");
-  return <section className="data-card dish-status-manager"><div className="board-head"><h2>{locale === "bn" ? "খাবারের স্ট্যাটাস" : "Gerichtstatus"}</h2><span>{dishes.length}</span></div>
-    <p>{locale === "bn" ? "শুধু অর্ডার নেওয়া হচ্ছে এমন খাবার কার্টে যোগ করা যাবে।" : "Nur verfügbare Gerichte können bestellt werden."}</p>
-    {error && <p className="form-error" role="alert">{error}</p>}
-    {dishes.map(dish => <div className="dish-status-row" key={dish.id}><div><b>{dish.title[locale]}</b><small>{dish.tradition?.[locale]} · {euro(dish.basePrice + dish.fee)}</small></div><select aria-label={`${dish.title[locale]} ${dish.tradition?.[locale] || ""} ${locale === "bn" ? "স্ট্যাটাস" : "Status"}`} value={dishAvailability(dish)} disabled={busy !== null} onChange={async event => {
-      const selected = dishAvailabilityOptions.find(option => option === event.target.value);
-      if (!selected) { setError("Invalid dish status."); return; }
-      setBusy(dish.id); setError("");
-      try { await updateDishAvailability(dish.id, selected); }
-      catch (err) { setError(err instanceof Error ? err.message : "Could not update dish status."); }
-      finally { setBusy(null); }
-    }}>{dishAvailabilityOptions.map(status => <option value={status} key={status}>{availabilityLabel(status, locale)}</option>)}</select></div>)}
-  </section>;
-}
 
 function DeliveryManagement() {
   const { orders, locale, updateDeliveryStatus } = useApp();
@@ -465,28 +459,7 @@ function DemoAdminCredentials() {
   </section>;
 }
 
-function DishPriceManager() {
-  const { dishes, locale } = useApp();
-  return <section className="data-card dish-price-manager"><div className="board-head"><h2>{locale === "bn" ? "খাবারের দাম ঠিক করুন" : "Gerichtpreise festlegen"}</h2></div><p>{locale === "bn" ? "কুকের মূল্য ও সার্ভিস চার্জ মিলে ক্রেতার মূল্য। মিস্ট্রি বক্সের দাম নির্দিষ্ট।" : "Grundpreis und Servicegebühr ergeben den Preis. Überraschungsboxen haben Festpreise."}</p>{dishes.map(dish => <DishPriceRow key={dish.id} dish={dish} />)}</section>;
-}
 
-function DishPriceRow({ dish }: { dish: Dish }) {
-  const { locale, updateDishPricing } = useApp();
-  const [base, setBase] = useState(String(dish.basePrice));
-  const [fee, setFee] = useState(String(dish.fee));
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  useEffect(() => { setBase(String(dish.basePrice)); setFee(String(dish.fee)); }, [dish.basePrice, dish.fee]);
-  return <form className="dish-price-row" onSubmit={async event => {
-    event.preventDefault(); setBusy(true); setMessage("");
-    try { await updateDishPricing(dish.id, Number(base), Number(fee)); setMessage(locale === "bn" ? "সংরক্ষিত" : "Gespeichert"); }
-    catch (error) { setMessage(error instanceof Error ? error.message : "Could not save price."); }
-    finally { setBusy(false); }
-  }}><div><b>{dish.title[locale]}</b><small>{dish.tradition?.[locale] || (dish.variants ? (locale === "bn" ? "নির্ধারিত দাম: €৬ / €৮ / €১০" : "Festpreise: 6 € / 8 € / 10 €") : "")}</small></div>
-    {!dish.variants?.length && <><label>{locale === "bn" ? "মূল মূল্য €" : "Grundpreis €"}<input type="number" min="0" step="0.01" value={base} onChange={event => setBase(event.target.value)} required /></label><label>{locale === "bn" ? "চার্জ €" : "Gebühr €"}<input type="number" min="0" step="0.01" value={fee} onChange={event => setFee(event.target.value)} required /></label><span>{euro(Number(base || 0) + Number(fee || 0))}</span><button className="button button-dark" disabled={busy}>{locale === "bn" ? "সংরক্ষণ" : "Speichern"}</button></>}
-    {message && <small role="status">{message}</small>}
-  </form>;
-}
 
 function Metric({ label, value }: { label: string; value: string }) {
   return <article className="metric-card"><span>{label}</span><b>{value}</b><ArrowDownRight size={16} /></article>;

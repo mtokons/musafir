@@ -10,7 +10,7 @@ import {
   type UserCredential,
 } from "firebase/auth";
 import {
-  addDoc, collection, doc, FieldPath, getDoc, onSnapshot, query, setDoc, updateDoc, where,
+  addDoc, collection, deleteDoc, doc, FieldPath, getDoc, onSnapshot, query, setDoc, updateDoc, where, writeBatch,
 } from "firebase/firestore";
 import { auth, db, isFirebaseConfigured } from "./lib/firebase";
 import { initialDishes, initialLedger, initialWishes } from "./data";
@@ -18,6 +18,8 @@ import { cartTotalCents } from "./lib/pricing";
 import { canApproveSeller, validateOrderLines } from "./lib/order-validation";
 import { dishAvailability, dishAvailabilityOptions } from "./lib/dish-availability";
 import { deliveryStatuses, validateRequestedFor } from "./lib/order-fulfilment";
+import { banglaFontCss, defaultSiteSettings, normalizeSiteSettings, type SiteSettings } from "./lib/site-settings";
+import { platformFeeFor } from "./lib/platform-fee";
 import bnDictionary from "./locales/bn.json";
 import deDictionary from "./locales/de.json";
 import type {
@@ -38,7 +40,8 @@ interface AppContextValue {
   setDemoAdminCredentials: (id: string, password: string) => Promise<void>;
   logout: () => Promise<void>; dishes: Dish[]; wishes: Wish[]; orders: CommunityOrder[]; ledger: LedgerRecord[];
   cart: CartLine[]; tab: Tab; setTab: (tab: Tab) => void; addToCart: (dish: Dish, addons: CartLine["addons"], quantity?: number, variantId?: string) => void;
-  platformFee: number; setPlatformFee: (fee: number) => void;
+  siteSettings: SiteSettings; updateSiteSettings: (changes: Partial<SiteSettings>) => Promise<void>;
+  applyFeeToAllDishes: () => Promise<number>; addProduct: (dish: Dish) => Promise<void>; deleteDish: (id: string) => Promise<void>;
   removeFromCart: (index: number) => void; setCartQuantity: (index: number, quantity: number) => void; placeOrder: (fulfilment: CommunityOrder["fulfilment"], note: string, requestedFor?: string) => Promise<CommunityOrder>;
   updateOrderStatus: (id: string, status: string) => void;
   updateDeliveryStatus: (id: string, status: DeliveryStatus) => Promise<void>;
@@ -51,6 +54,12 @@ interface AppContextValue {
 }
 
 const Store = createContext<AppContextValue | null>(null);
+/** Skips documents that are not in the current order format (e.g. orders left by the legacy static site). */
+function readOrders(docs: { id: string; data: () => Record<string, unknown> }[]): CommunityOrder[] {
+  return docs.map(item => ({ id: item.id, ...item.data() } as CommunityOrder)).filter(order =>
+    typeof order.code === "string" && typeof order.total === "number" && Array.isArray(order.items)
+    && order.items.every(line => line && typeof line.quantity === "number" && line.dish && typeof line.dish.title === "object"));
+}
 interface DemoAccount { profile: CommunityUser; salt: string; passwordHash: string }
 async function hashDemoPassword(password: string, salt: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${salt}:${password}`));
@@ -68,7 +77,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [wishes, setWishes] = useState<Wish[]>(isFirebaseConfigured ? [] : initialWishes);
   const [orders, setOrders] = useState<CommunityOrder[]>([]);
   const [ledger, setLedger] = useState(isFirebaseConfigured ? [] : initialLedger);
-  const [platformFee, setPlatformFeeState] = useState(1);
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(defaultSiteSettings);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [tab, setTab] = useState<Tab>("menu");
   const [messages, setMessages] = useState<Message[]>([]);
@@ -102,7 +111,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setMessages(load("musafir-messages", []));
       setNotifications(load("musafir-notifications", []));
       setSellerApplicants(load("musafir-seller-applicants", []));
-      setPlatformFeeState(load("musafir-platform-fee", 1));
+      setSiteSettings(normalizeSiteSettings(load("musafir-site-settings", defaultSiteSettings)));
     }
     setReady(true);
   }, []);
@@ -138,10 +147,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       onSnapshot(collection(db, "menus"), snapshot => {
         setDishes(snapshot.docs.map(item => ({ id: item.id, ...item.data() } as Dish)));
       }, error => console.error("Could not load menu listings.", error)),
-      onSnapshot(doc(db, "settings", "platform"), snapshot => {
-        const fee = snapshot.data()?.serviceFee;
-        if (typeof fee === "number" && Number.isFinite(fee) && fee >= 0) setPlatformFeeState(fee);
-      }, error => console.error("Could not load platform pricing settings.", error)),
+      onSnapshot(doc(db, "settings", "site"), snapshot => {
+        setSiteSettings(normalizeSiteSettings(snapshot.data()));
+      }, error => console.error("Could not load site settings.", error)),
     ];
     if (user) {
       stops.push(onSnapshot(collection(db, "wishlist"), snapshot => {
@@ -158,18 +166,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }, error => console.error("Could not load notifications.", error)));
       if (user.role === "buyer") {
         stops.push(onSnapshot(query(collection(db, "orders"), where("buyerId", "==", user.uid)), snapshot => {
-          setOrders(snapshot.docs.map(item => ({ id: item.id, ...item.data() } as CommunityOrder)));
+          setOrders(readOrders(snapshot.docs));
         }, error => console.error("Could not load your orders.", error)));
       } else if (user.role === "seller") {
         stops.push(onSnapshot(query(collection(db, "orders"), where("sellerIds", "array-contains", user.uid)), snapshot => {
-          setOrders(snapshot.docs.map(item => ({ id: item.id, ...item.data() } as CommunityOrder)));
+          setOrders(readOrders(snapshot.docs));
         }, error => console.error("Could not load cook orders.", error)));
       } else {
         stops.push(onSnapshot(query(collection(db, "users"), where("sellerRequested", "==", true)), snapshot => {
           setSellerApplicants(snapshot.docs.map(item => ({ uid: item.id, ...item.data() } as CommunityUser)));
         }, error => console.error("Could not load cook applications.", error)));
         stops.push(onSnapshot(collection(db, "orders"), snapshot => {
-          setOrders(snapshot.docs.map(item => ({ id: item.id, ...item.data() } as CommunityOrder)));
+          setOrders(readOrders(snapshot.docs));
         }, error => console.error("Could not load admin orders.", error)));
         stops.push(onSnapshot(collection(db, "ledger"), snapshot => {
           setLedger(snapshot.docs.map(item => ({ id: item.id, ...item.data() } as LedgerRecord)));
@@ -187,14 +195,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setLocaleState(next);
     if (typeof window !== "undefined") localStorage.setItem("musafir-locale", JSON.stringify(next));
   };
-  const setPlatformFee = (fee: number) => {
-    if (!Number.isFinite(fee) || fee < 0) return;
-    setPlatformFeeState(fee);
-    if (db && isFirebaseConfigured) {
-      void setDoc(doc(db, "settings", "platform"), { serviceFee: fee }).catch(error => console.error("Could not save platform service fee.", error));
-    } else if (typeof window !== "undefined") {
-      localStorage.setItem("musafir-platform-fee", JSON.stringify(fee));
-    }
+  const updateSiteSettings = async (changes: Partial<SiteSettings>) => {
+    if (user?.role !== "admin") throw new Error("Administrator access required.");
+    const next = normalizeSiteSettings({ ...siteSettings, ...changes });
+    if (db && isFirebaseConfigured) await setDoc(doc(db, "settings", "site"), next);
+    else localStorage.setItem("musafir-site-settings", JSON.stringify(next));
+    setSiteSettings(next);
   };
   const t = (key: TranslationKey) => dictionary[locale][key];
 
@@ -264,14 +270,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const currentDish = dishes.find(item => item.id === dish.id);
     if (!currentDish?.available || dishAvailability(currentDish) !== "available") throw new Error("This dish is no longer available.");
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) throw new Error("Invalid quantity.");
+    const minimum = currentDish.minQuantity ?? 1;
     const variant = currentDish.variants?.find(option => option.id === variantId);
     if ((currentDish.variants && !variant) || (!currentDish.variants && variantId)) throw new Error("Please choose an available size.");
-    setCart(current => [...current, variant ? { dish: currentDish, addons, quantity, variant } : { dish: currentDish, addons, quantity }]);
+    const amount = Math.max(quantity, minimum);
+    setCart(current => [...current, variant ? { dish: currentDish, addons, quantity: amount, variant } : { dish: currentDish, addons, quantity: amount }]);
   };
   const removeFromCart = (index: number) => setCart(current => current.filter((_, i) => i !== index));
   const setCartQuantity = (index: number, quantity: number) => {
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) return;
-    setCart(current => current.map((line, i) => i === index ? { ...line, quantity } : line));
+    setCart(current => current.map((line, i) => i === index && quantity >= (line.dish.minQuantity ?? 1) ? { ...line, quantity } : line));
   };
   const placeOrder = async (fulfilment: CommunityOrder["fulfilment"], note: string, requestedTime?: string) => {
     if (!user || user.role !== "buyer" || cart.length === 0) throw new Error("A buyer account and cart items are required.");
@@ -280,29 +288,40 @@ export function AppProvider({ children }: { children: ReactNode }) {
       dishId: line.dish.id, quantity: line.quantity, addonIds: line.addons.map(addon => addon.id), ...(line.variant ? { variantId: line.variant.id } : {}),
     }));
     let order: CommunityOrder;
+    const buildOrder = (id: string, priced: ReturnType<typeof validateOrderLines>): CommunityOrder => ({
+      id, code: `MCH-${id.replace(/^ord-/, "").slice(0, 8).toUpperCase()}`, buyerId: user.uid,
+      buyerName: user.name, buyerPhone: user.phone, items: priced.lines, total: priced.totalCents / 100,
+      feeTotal: priced.feeCents / 100, fulfilment, note: note.trim().slice(0, 1000), status: "pending",
+      ...(requestedFor ? { requestedFor } : {}),
+      ...(fulfilment === "delivery" ? { deliveryStatus: "awaiting_coordination" as const } : {}),
+      sellerStatuses: Object.fromEntries(priced.sellerIds.map(id => [id, "pending"])),
+      payment: "Pending", date: new Date().toISOString(),
+    });
     if (db && isFirebaseConfigured) {
       if (!auth?.currentUser) throw new Error("Please sign in again before ordering.");
-      const token = await auth.currentUser.getIdToken();
-      const response = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ items: requestedItems, expectedTotalCents: cartTotalCents(cart), fulfilment, note, requestedFor }),
-      });
-      const result = await response.json() as { order?: CommunityOrder; error?: string };
-      if (!response.ok || !result.order) throw new Error(result.error || "Could not submit the order.");
-      order = result.order;
+      if (!user.phone?.trim()) throw new Error("Your account needs a contact number before ordering.");
+      // Static hosting has no server: re-read current menu prices, then write the order and alerts atomically.
+      // Firestore rules restrict who can create orders, and the admin dashboard flags totals that differ from current prices.
+      const ids = [...new Set(requestedItems.map(item => item.dishId))];
+      const snapshots = await Promise.all(ids.map(id => getDoc(doc(db!, "menus", id))));
+      const menus = new Map(snapshots.filter(snapshot => snapshot.exists()).map(snapshot => [snapshot.id, { ...snapshot.data(), id: snapshot.id } as Dish]));
+      const priced = validateOrderLines(requestedItems, menus);
+      if (priced.totalCents !== cartTotalCents(cart)) throw new Error("Menu prices have changed. Please rebuild your cart and review the new total.");
+      const orderRef = doc(collection(db, "orders"));
+      order = buildOrder(orderRef.id, priced);
+      const batch = writeBatch(db);
+      batch.set(orderRef, { ...order, sellerIds: priced.sellerIds });
+      const alerts = [
+        { targetUid: user.uid, targetRole: "buyer", message: `Order ${order.code} submitted.` },
+        ...priced.sellerIds.filter(uid => uid !== user.uid).map(uid => ({ targetUid: uid, targetRole: "seller", message: `New pre-order ${order.code}.` })),
+        { targetRole: "admin", message: `New pre-order ${order.code} · ${order.total.toFixed(2)} €` },
+      ];
+      for (const alert of alerts) batch.set(doc(collection(db, "notifications")), { ...alert, orderId: order.id, createdAt: order.date });
+      await batch.commit();
     } else {
       const priced = validateOrderLines(requestedItems, new Map(dishes.map(dish => [dish.id, dish])));
       if (priced.totalCents !== cartTotalCents(cart)) throw new Error("Menu prices have changed. Please rebuild your cart.");
-      order = {
-        id: `ord-${crypto.randomUUID()}`, code: `MCH-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, buyerId: user.uid,
-        buyerName: user.name, buyerPhone: user.phone, items: priced.lines, total: priced.totalCents / 100,
-        feeTotal: priced.feeCents / 100, fulfilment, note, status: "pending",
-        ...(requestedFor ? { requestedFor } : {}),
-        ...(fulfilment === "delivery" ? { deliveryStatus: "awaiting_coordination" as const } : {}),
-        sellerStatuses: Object.fromEntries(priced.sellerIds.map(id => [id, "pending"])),
-        payment: "Pending", date: new Date().toISOString(),
-      };
+      order = buildOrder(`ord-${crypto.randomUUID()}`, priced);
     }
     const nextOrders = [order, ...orders];
     persist("musafir-orders", nextOrders, setOrders);
@@ -421,6 +440,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (db && isFirebaseConfigured) await updateDoc(doc(db, "menus", id), changes);
     else persist("musafir-dishes", dishes.map(item => item.id === id ? { ...item, ...changes } : item), setDishes);
   };
+  const addProduct = async (dish: Dish) => {
+    if (!user || user.role !== "admin") throw new Error("Administrator access required.");
+    if (!dish.id || dish.id.includes("/")) throw new Error("Invalid product id.");
+    const product: Dish = { ...dish, sellerId: user.uid };
+    if (db && isFirebaseConfigured) await setDoc(doc(db, "menus", product.id), product);
+    else persist("musafir-dishes", [product, ...dishes.filter(item => item.id !== product.id)], setDishes);
+  };
+  const deleteDish = async (id: string) => {
+    if (user?.role !== "admin") throw new Error("Administrator access required.");
+    if (db && isFirebaseConfigured) await deleteDoc(doc(db, "menus", id));
+    else persist("musafir-dishes", dishes.filter(item => item.id !== id), setDishes);
+  };
+  const applyFeeToAllDishes = async () => {
+    if (user?.role !== "admin") throw new Error("Administrator access required.");
+    const priced = dishes.filter(dish => !dish.variants?.length);
+    const updates = priced.map(dish => ({ id: dish.id, fee: platformFeeFor(dish.basePrice, siteSettings.feePercent) }));
+    if (db && isFirebaseConfigured) {
+      const batch = writeBatch(db);
+      updates.forEach(update => batch.update(doc(db!, "menus", update.id), { fee: update.fee }));
+      await batch.commit();
+    } else {
+      persist("musafir-dishes", dishes.map(dish => {
+        const update = updates.find(item => item.id === dish.id);
+        return update ? { ...dish, fee: update.fee } : dish;
+      }), setDishes);
+    }
+    return updates.length;
+  };
   const updatePayment = (id: string, status: PaymentStatus) => {
     const next = orders.map(order => order.id === id ? { ...order, payment: status } : order);
     persist("musafir-orders", next, setOrders);
@@ -444,15 +491,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
 
   const value: AppContextValue = {
-    locale, setLocale, t, user, login, previewAdmin, setDemoAdminCredentials, logout, dishes, wishes, orders, ledger, cart, tab, setTab, platformFee, setPlatformFee,
+    locale, setLocale, t, user, login, previewAdmin, setDemoAdminCredentials, logout, dishes, wishes, orders, ledger, cart, tab, setTab, siteSettings, updateSiteSettings, applyFeeToAllDishes, addProduct, deleteDish,
     addToCart, removeFromCart, setCartQuantity, placeOrder, updateOrderStatus, updateDeliveryStatus, updateCookOrderStatus, sellerApplicants, requestSeller, markSellerContacted, approveSeller,
     addWish, acceptWish, addDish, updateDishAvailability, updateDishPricing, updatePayment, addExpense,
     messages, sendMessage, demo: !isFirebaseConfigured, notifications,
   };
 
-  if (!ready) return <div className="app-loading" aria-label="Loading" />;
+  const fontStyle = <style id="musafir-font-settings" dangerouslySetInnerHTML={{ __html: banglaFontCss(siteSettings) }} />;
+  if (!ready) return <>{fontStyle}<div className="app-loading" aria-label="Loading" /></>;
   if (configurationError) return <main className="access-wrap"><div className="access-card"><h1>Service unavailable</h1><p>Firebase is not configured. The local demo cannot accept real orders.</p><p>Firebase কনফিগার করা নেই। স্থানীয় ডেমোতে বাস্তব অর্ডার নেওয়া যায় না।</p></div></main>;
-  return <Store.Provider value={value}>{children}</Store.Provider>;
+  return <Store.Provider value={value}>{fontStyle}{children}</Store.Provider>;
 }
 
 export function useApp() {

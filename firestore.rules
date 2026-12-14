@@ -47,7 +47,8 @@ service cloud.firestore {
         && request.resource.data.sellerId == request.auth.uid
         && request.resource.data.keys().hasOnly([
           "id", "title", "description", "tradition", "history", "taste", "category", "spice",
-          "image", "basePrice", "fee", "prep", "sellerId", "alias", "addons", "available", "variants", "illustrative"
+          "image", "basePrice", "fee", "prep", "sellerId", "alias", "addons", "available", "availability", "variants",
+          "illustrative", "minQuantity", "unit"
         ]);
       allow update: if isAdmin()
         || (approvedSeller()
@@ -55,7 +56,8 @@ service cloud.firestore {
           && request.resource.data.sellerId == request.auth.uid
           && request.resource.data.keys().hasOnly([
             "id", "title", "description", "tradition", "history", "taste", "category", "spice",
-            "image", "basePrice", "fee", "prep", "sellerId", "alias", "addons", "available", "availability", "variants", "illustrative"
+            "image", "basePrice", "fee", "prep", "sellerId", "alias", "addons", "available", "availability", "variants",
+            "illustrative", "minQuantity", "unit"
           ])
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["available", "availability"]));
       allow delete: if isAdmin() || (approvedSeller() && resource.data.sellerId == request.auth.uid);
@@ -77,8 +79,26 @@ service cloud.firestore {
     }
 
     match /orders/{orderId} {
-      // Orders are created only by the authenticated server endpoint after pricing validation.
-      allow create: if false;
+      // Static hosting has no server, so buyers write their own pending order. Rules pin ownership and
+      // workflow fields; the admin dashboard re-prices pending orders against the catalogue before acceptance.
+      allow create: if signedIn()
+        && request.resource.data.id == orderId
+        && request.resource.data.buyerId == request.auth.uid
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "buyer"
+        && request.resource.data.keys().hasOnly([
+          "id", "code", "buyerId", "buyerName", "buyerPhone", "items", "total", "feeTotal", "fulfilment", "note",
+          "status", "requestedFor", "deliveryStatus", "sellerStatuses", "payment", "date", "sellerIds"
+        ])
+        && request.resource.data.status == "pending"
+        && request.resource.data.payment == "Pending"
+        && request.resource.data.fulfilment in ["pickup", "delivery"]
+        && (!("deliveryStatus" in request.resource.data) || request.resource.data.deliveryStatus == "awaiting_coordination")
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0 && request.resource.data.items.size() <= 30
+        && request.resource.data.sellerIds is list && request.resource.data.sellerIds.size() <= 30
+        && request.resource.data.total is number && request.resource.data.total > 0
+        && request.resource.data.feeTotal is number && request.resource.data.feeTotal >= 0
+        && request.resource.data.note is string && request.resource.data.note.size() <= 1000;
       allow get, list: if isAdmin()
         || (signedIn() && resource.data.buyerId == request.auth.uid)
         || (approvedSeller() && request.auth.uid in resource.data.sellerIds);

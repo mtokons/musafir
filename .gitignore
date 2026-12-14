@@ -4,3 +4,9 @@ node_modules
 .env.local
 .env.*.local
 *.tsbuildinfo
+out
+.firebase
+# Licensed font source files: not redistributable (see README)
+BDFont/
+FNMahinRafid/
+HasanIccheghuri.zip

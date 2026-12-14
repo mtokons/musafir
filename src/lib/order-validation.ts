@@ -29,6 +29,7 @@ export function validateOrderLines(input: unknown, menus: Map<string, Dish>): {
     if (!dish || !dish.available || dishAvailability(dish) !== "available" || !dish.sellerId || !Array.isArray(dish.addons)
       || !Number.isFinite(dish.basePrice) || dish.basePrice < 0
       || !Number.isFinite(dish.fee) || dish.fee < 0) throw new Error("A selected dish is no longer available.");
+    if (item.quantity < (dish.minQuantity ?? 1)) throw new Error(`Minimum order quantity is ${dish.minQuantity}.`);
     const variants = dish.variants;
     if (variants !== undefined && (!Array.isArray(variants) || variants.length === 0)) throw new Error("Invalid dish options.");
     const variant = variants?.find(option => option.id === item.variantId);

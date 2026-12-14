@@ -8,6 +8,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
+    "pretest": "tsc --target es2020 --module commonjs --moduleResolution node --esModuleInterop --skipLibCheck --resolveJsonModule --noEmit false --outDir node_modules/.cache/musafir-unit tests/pricing.test.ts tests/order-validation.test.ts tests/order-fulfilment.test.ts tests/admin-pricing.test.ts",
+    "test": "node --test node_modules/.cache/musafir-unit/tests/",
     "test:firebase": "tsc --target es2020 --module commonjs --moduleResolution node --esModuleInterop --skipLibCheck --noEmit false --outDir node_modules/.cache/musafir-tests tests/order-integration.test.ts && firebase emulators:exec --project demo-musafir --only auth,firestore 'FIREBASE_PROJECT_ID=demo-musafir node --test node_modules/.cache/musafir-tests/tests/order-integration.test.js'"
   },
   "dependencies": {
