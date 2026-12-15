@@ -5,6 +5,8 @@ import { createPortal } from "react-dom";
 import { ArrowLeft, ArrowRight, Eye, Printer, X } from "lucide-react";
 import type { Locale } from "../types";
 import { menuSheets } from "./MenuSheets";
+import { MenuDetailModal } from "./MenuDetailModal";
+import type { MenuBookItem } from "../lib/menu-book";
 
 export function MenuBook({ locale }: { locale: Locale }) {
   const bn = locale === "bn";
@@ -13,6 +15,7 @@ export function MenuBook({ locale }: { locale: Locale }) {
   const [wide, setWide] = useState(false);
   const [direction, setDirection] = useState<"next" | "prev">("next");
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [detailItem, setDetailItem] = useState<MenuBookItem | null>(null);
   const touchStart = useRef<number | null>(null);
   const step = wide ? 2 : 1;
   const start = wide ? page - (page % 2) : page;
@@ -23,6 +26,15 @@ export function MenuBook({ locale }: { locale: Locale }) {
     update();
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    const openDetail = (event: Event) => {
+      const item = (event as CustomEvent<MenuBookItem>).detail;
+      if (item) setDetailItem(item);
+    };
+    window.addEventListener("musafir-menu-detail", openDetail);
+    return () => window.removeEventListener("musafir-menu-detail", openDetail);
   }, []);
 
   const go = useCallback((target: number) => {
@@ -96,6 +108,7 @@ export function MenuBook({ locale }: { locale: Locale }) {
       <p className="book-hint">{bn ? "← → কী চাপুন বা মোবাইলে সোয়াইপ করুন" : "Mit ← → blättern oder auf dem Handy wischen"}</p>
 
       {previewOpen && <PdfPreview bn={bn} onClose={closePreview} />}
+      {detailItem && <MenuDetailModal item={detailItem} onClose={() => setDetailItem(null)} />}
     </main>
   );
 }

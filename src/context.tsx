@@ -14,7 +14,7 @@ import {
 } from "firebase/firestore";
 import { auth, db, isFirebaseConfigured } from "./lib/firebase";
 import { initialDishes, initialLedger, initialWishes } from "./data";
-import { cartTotalCents } from "./lib/pricing";
+import { cartTotalCents, unitPriceCents } from "./lib/pricing";
 import { canApproveSeller, validateOrderLines } from "./lib/order-validation";
 import { dishAvailability, dishAvailabilityOptions } from "./lib/dish-availability";
 import { deliveryStatuses, validateRequestedFor } from "./lib/order-fulfilment";
@@ -318,6 +318,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ];
       for (const alert of alerts) batch.set(doc(collection(db, "notifications")), { ...alert, orderId: order.id, createdAt: order.date });
       await batch.commit();
+      if (siteSettings.emailRelayUrl) {
+        void fetch(siteSettings.emailRelayUrl, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: user.email,
+            name: user.name,
+            orderCode: order.code,
+            total: order.total,
+            status: order.status,
+            payment: order.payment,
+            items: order.items.map(line => ({
+              name: line.dish.title.bn,
+              quantity: line.quantity,
+              total: unitPriceCents(line) * line.quantity / 100,
+            })),
+          }),
+        }).catch(error => console.error("Could not request the customer email confirmation.", error));
+      }
     } else {
       const priced = validateOrderLines(requestedItems, new Map(dishes.map(dish => [dish.id, dish])));
       if (priced.totalCents !== cartTotalCents(cart)) throw new Error("Menu prices have changed. Please rebuild your cart.");

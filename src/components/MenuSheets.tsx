@@ -46,14 +46,14 @@ function Price({ item, fallback = priceOnRequest }: { item: MenuBookItem; fallba
 
 function PhotoCard({ item, className = "" }: { item: MenuBookItem; className?: string }) {
   return (
-    <div className={`photo-card ${className}`}>
+    <button type="button" className={`photo-card ${className}`} onClick={() => window.dispatchEvent(new CustomEvent("musafir-menu-detail", { detail: item }))} aria-label={`${item.name.bn} — বিস্তারিত`}>
       <img src={item.image} alt={`${item.name.bn} – ${item.name.de}`} />
       <div className="photo-card-text">
         <h3>{item.name.bn}<small>{item.name.de}</small></h3>
         <p>{item.description.bn}</p>
         <Price item={item} />
       </div>
-    </div>
+    </button>
   );
 }
 
@@ -87,7 +87,7 @@ export function SpecialSheet() {
       />
       <div className="special-list">
         {specialItems.map((item, index) => (
-          <div className={`special-row ${index % 2 ? "special-row-flip" : ""}`} key={item.id}>
+          <button type="button" className={`special-row ${index % 2 ? "special-row-flip" : ""}`} key={item.id} onClick={() => window.dispatchEvent(new CustomEvent("musafir-menu-detail", { detail: item }))} aria-label={`${item.name.bn} — বিস্তারিত`}>
             <div className="special-photo"><img src={item.image} alt={`${item.name.bn} – ${item.name.de}`} /></div>
             <div className="special-text">
               <h3>{item.name.bn}<small>{item.name.de}</small></h3>
@@ -95,12 +95,13 @@ export function SpecialSheet() {
               <p className="sheet-de-line">{item.description.de}</p>
               <div className="special-chips">
                 <span>মিনিমাম ২ কেজি · min. 2 kg</span>
+                <span>তুর্কি ফ্ল্যাট ব্রেড · ৪ জন · Turkish flat bread</span>
                 <span className="chip-free">+ রুটি ফ্রি</span>
                 <span className="chip-free">+ সালাদ ফ্রি</span>
               </div>
               <Price item={item} fallback={pricePerKgOnRequest} />
             </div>
-          </div>
+          </button>
         ))}
       </div>
       <div className="delivery-strip"><b>৬০€+ অর্ডারে ফ্রি ডেলিভারি</b><span>Gratis-Lieferung ab 60 € Bestellwert</span></div>
@@ -145,7 +146,7 @@ export function SweetSheet() {
         title={{ bn: "শেষ পাতে মিষ্টি না হলে চলে?", de: "Ohne Süßes kein Ende!" }}
         sub={{ bn: "খাওয়া শেষ, এবার একটু মিষ্টি হাসি।", de: "Zum Abschluss etwas Süßes." }}
       />
-      <div className="sweet-feature">
+      <button type="button" className="sweet-feature" onClick={() => window.dispatchEvent(new CustomEvent("musafir-menu-detail", { detail: item }))} aria-label={`${item.name.bn} — বিস্তারিত`}>
         <div className="sweet-photo"><img src={item.image} alt={`${item.name.bn} – ${item.name.de}`} /></div>
         <div className="sweet-text">
           <h3>{item.name.bn}<small>{item.name.de}</small></h3>
@@ -153,7 +154,7 @@ export function SweetSheet() {
           <p className="sheet-de-line">{item.description.de}</p>
           <Price item={item} />
         </div>
-      </div>
+      </button>
       <div className="order-steps">
         <h3>কীভাবে অর্ডার করবেন? <small>So bestellen Sie</small></h3>
         <ol>

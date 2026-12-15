@@ -27,6 +27,7 @@ export interface Dish {
   id: string;
   title: Localized;
   description: Localized;
+  ingredients?: Localized;
   tradition?: Localized;
   history: Localized;
   taste: Localized;

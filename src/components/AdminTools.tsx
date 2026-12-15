@@ -11,7 +11,7 @@ import { productSales, orderPriceCheck } from "../lib/sales-report";
 import type { CommunityOrder, Dish } from "../types";
 
 const euro = (value: number) => `€${value.toFixed(2)}`;
-const fontPreview = "ফ্রি! রুটি + সালাদ · স্পেশাল চ্যাম্পিয়ন · ক্ষুধা · চমুচা · ১২৩";
+const fontPreview = "ফ্রি! রুটি + সালাদ · স্পেশাল চ্যাম্পিয়ন · ক্ষুধা · সমুসা (সমুচা) · ১২৩";
 
 export function AppearanceSettings() {
   const { locale, siteSettings, updateSiteSettings } = useApp();
@@ -19,13 +19,14 @@ export function AppearanceSettings() {
   const [font, setFont] = useState(siteSettings.banglaFont);
   const [banglaScale, setBanglaScale] = useState(siteSettings.banglaScale);
   const [pageScale, setPageScale] = useState(siteSettings.pageScale);
+  const [emailRelayUrl, setEmailRelayUrl] = useState(siteSettings.emailRelayUrl);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setFont(siteSettings.banglaFont); setBanglaScale(siteSettings.banglaScale); setPageScale(siteSettings.pageScale); }, [siteSettings]);
+  useEffect(() => { setFont(siteSettings.banglaFont); setBanglaScale(siteSettings.banglaScale); setPageScale(siteSettings.pageScale); setEmailRelayUrl(siteSettings.emailRelayUrl); }, [siteSettings]);
 
   async function save(event: FormEvent) {
     event.preventDefault(); setBusy(true); setMessage("");
-    try { await updateSiteSettings({ banglaFont: font, banglaScale, pageScale }); setMessage(bn ? "সবার জন্য সংরক্ষিত হয়েছে।" : "Für alle gespeichert."); }
+    try { await updateSiteSettings({ banglaFont: font, banglaScale, pageScale, emailRelayUrl }); setMessage(bn ? "সবার জন্য সংরক্ষিত হয়েছে।" : "Für alle gespeichert."); }
     catch (error) { setMessage(error instanceof Error ? error.message : "Could not save."); }
     finally { setBusy(false); }
   }
@@ -47,6 +48,9 @@ export function AppearanceSettings() {
       </label>
       <label className="range-field">{bn ? "পুরো সাইটের আকার" : "Gesamtgröße der Seite"} <b>{pageScale}%</b>
         <input type="range" min={settingLimits.pageScale.min} max={settingLimits.pageScale.max} step={1} value={pageScale} onChange={event => setPageScale(Number(event.target.value))} />
+      </label>
+      <label>{bn ? "Gmail অর্ডার ইমেইল রিলে URL (ঐচ্ছিক)" : "Gmail-Bestell-E-Mail-Relay-URL (optional)"}
+        <input type="url" value={emailRelayUrl} onChange={event => setEmailRelayUrl(event.target.value)} placeholder="https://script.google.com/macros/s/.../exec" />
       </label>
       <button className="button button-dark" disabled={busy}>{bn ? "সংরক্ষণ করুন" : "Speichern"}<Check size={15} /></button>
       {message && <p role="status">{message}</p>}
@@ -98,6 +102,8 @@ export function ProductManager() {
   const [busy, setBusy] = useState(false);
   const [nameBn, setNameBn] = useState(""); const [nameDe, setNameDe] = useState("");
   const [descBn, setDescBn] = useState(""); const [descDe, setDescDe] = useState("");
+  const [ingredientsBn, setIngredientsBn] = useState(""); const [ingredientsDe, setIngredientsDe] = useState("");
+  const [historyBn, setHistoryBn] = useState(""); const [historyDe, setHistoryDe] = useState("");
   const [category, setCategory] = useState<Dish["category"]>("curry");
   const [image, setImage] = useState(productImages[0]);
   const [base, setBase] = useState("");
@@ -113,14 +119,15 @@ export function ProductManager() {
       await addProduct({
         id: `product-${Date.now()}`, title: { bn: nameBn.trim(), de: nameDe.trim() || nameBn.trim() },
         description: { bn: descBn.trim(), de: descDe.trim() || descBn.trim() },
-        history: { bn: "মুসাফির ক্যাফের ঘরোয়া রান্না।", de: "Hausgemacht vom Musafir Café." },
+        ingredients: { bn: ingredientsBn.trim(), de: ingredientsDe.trim() || ingredientsBn.trim() },
+        history: { bn: historyBn.trim() || "মুসাফির ক্যাফের ঘরোয়া রান্না।", de: historyDe.trim() || "Hausgemacht vom Musafir Café." },
         taste: { bn: "ঝাল জানাতে অর্ডারের নোট লিখুন।", de: "Schärfewunsch bitte in der Notiz angeben." },
         category, spice: 2, image, basePrice, fee: platformFeeFor(basePrice, siteSettings.feePercent),
         prep: { bn: "অর্ডারের পর সময় জানানো হবে", de: "Termin nach Absprache" },
         sellerId: user.uid, alias: "Musafir Kitchen", addons: [], available: true, availability: "available",
         ...(perKg ? { minQuantity: 2, unit: { bn: "কেজি", de: "kg" } } : {}),
       });
-      setNameBn(""); setNameDe(""); setDescBn(""); setDescDe(""); setBase("");
+      setNameBn(""); setNameDe(""); setDescBn(""); setDescDe(""); setIngredientsBn(""); setIngredientsDe(""); setHistoryBn(""); setHistoryDe(""); setBase("");
       setMessage(bn ? "নতুন পণ্য যোগ হয়েছে।" : "Produkt hinzugefügt.");
     } catch (error) { setMessage(error instanceof Error ? error.message : "Could not add product."); }
     finally { setBusy(false); }
@@ -147,6 +154,10 @@ export function ProductManager() {
         <label>{bn ? "নাম (জার্মান)" : "Name (Deutsch)"}<input value={nameDe} onChange={event => setNameDe(event.target.value)} /></label>
         <label>{bn ? "বিবরণ (বাংলা)" : "Beschreibung (Bangla)"}<input value={descBn} onChange={event => setDescBn(event.target.value)} /></label>
         <label>{bn ? "বিবরণ (জার্মান)" : "Beschreibung (Deutsch)"}<input value={descDe} onChange={event => setDescDe(event.target.value)} /></label>
+        <label>{bn ? "উপকরণ (বাংলা)" : "Zutaten (Bangla)"}<textarea value={ingredientsBn} onChange={event => setIngredientsBn(event.target.value)} rows={3} /></label>
+        <label>{bn ? "উপকরণ (জার্মান)" : "Zutaten (Deutsch)"}<textarea value={ingredientsDe} onChange={event => setIngredientsDe(event.target.value)} rows={3} /></label>
+        <label>{bn ? "ইতিহাস (বাংলা)" : "Geschichte (Bangla)"}<textarea value={historyBn} onChange={event => setHistoryBn(event.target.value)} rows={3} /></label>
+        <label>{bn ? "ইতিহাস (জার্মান)" : "Geschichte (Deutsch)"}<textarea value={historyDe} onChange={event => setHistoryDe(event.target.value)} rows={3} /></label>
         <label>{bn ? "বিভাগ" : "Kategorie"}<select value={category} onChange={event => setCategory(event.target.value as Dish["category"])}>{(["curry", "biryani", "bread", "snack", "sweet"] as const).map(option => <option key={option} value={option}>{option}</option>)}</select></label>
         <label>{bn ? "ছবি" : "Bild"}<select value={image} onChange={event => setImage(event.target.value)}>{productImages.map(src => <option key={src} value={src}>{src.split("/").pop()}</option>)}</select></label>
         <label>{bn ? "মূল দাম (€)" : "Grundpreis (€)"}<input type="number" min="0.01" step="0.01" value={base} onChange={event => setBase(event.target.value)} required /></label>

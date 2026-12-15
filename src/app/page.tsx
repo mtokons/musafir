@@ -15,6 +15,7 @@ import type { CommunityOrder, Dish, Tab } from "../types";
 import { CustomMenuPage } from "../components/CustomMenuPage";
 import { AppearanceSettings, OrderPriceFlag, PlatformFeeSettings, ProductManager, SalesMonitor } from "../components/AdminTools";
 import { MenuBook } from "../components/MenuBook";
+import { DishDetailModal } from "../components/DishDetailModal";
 import { PromoTicker, SpecialSpotlight } from "../components/SpecialSpotlight";
 import { useScrollReveal } from "../lib/use-scroll-reveal";
 import { BuyerOrders } from "../components/BuyerOrders";
@@ -32,6 +33,7 @@ export default function HomePage() {
   const [cartOpen, setCartOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [detail, setDetail] = useState<string | null>(null);
+  const [selectedDish, setSelectedDish] = useState<Dish | null>(null);
   const [toast, setToast] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -59,12 +61,12 @@ export default function HomePage() {
   return (
     <div className="site-shell">
       <header className="topbar">
-        <a className="brand" href="#" onClick={() => setTab("menu")} aria-label="Musafir Cafe home">
+        <a className="brand" href="#" onClick={() => openMenuBook()} aria-label="Musafir Cafe menu">
           <span className="brand-mark"><img src="/images/musafir-traveler-logo.png" alt="" width={48} height={48} /></span>
           <span><strong>{t("brand")}</strong><small>HAMBURG · COMMUNITY TABLE</small></span>
         </a>
         <nav className={`main-nav ${mobileMenu ? "nav-open" : ""}`} aria-label="Main navigation">
-          {nav.map(item => <button key={item.id} className={tab === item.id ? "nav-link selected" : "nav-link"} onClick={() => { setTab(item.id); setMobileMenu(false); }}>{item.label}{item.id === "book" && <i className="nav-new">NEW</i>}</button>)}
+          {nav.map(item => <button key={item.id} className={tab === item.id ? "nav-link selected" : "nav-link"} onClick={() => { if (item.id === "menu") openMenuBook(); else setTab(item.id); setMobileMenu(false); }}>{item.label}{item.id === "book" && <i className="nav-new">NEW</i>}</button>)}
         </nav>
         <div className="top-actions">
           <button className="locale-switch" aria-label="Switch language" onClick={() => setLocale(locale === "bn" ? "de" : "bn")}>
@@ -88,7 +90,7 @@ export default function HomePage() {
             <div className="eyebrow"><span className="eyebrow-dot" />{t("heroEyebrow")}</div>
             <h1>{t("heroTitle")}</h1>
             <p>{t("heroText")}</p>
-            <div className="hero-actions"><button className="button button-dark hero-button" onClick={() => document.getElementById("menu")?.scrollIntoView({ behavior: "smooth" })}>{t("browse")}<ArrowRight size={16} /></button><button className="hero-custom" onClick={() => setTab("custom")}>{locale === "bn" ? "নিজের মেনু সাজান" : "Menü selbst zusammenstellen"} <ArrowRight size={15} /></button></div>
+            <div className="hero-actions"><button className="button button-dark hero-button" onClick={openMenuBook}>{t("browse")}<ArrowRight size={16} /></button><button className="hero-custom" onClick={() => setTab("custom")}>{locale === "bn" ? "নিজের মেনু সাজান" : "Menü selbst zusammenstellen"} <ArrowRight size={15} /></button></div>
             <div className="hero-note"><ShieldCheck size={15} />{t("halal")} <span />{t("offlineNote").split(".")[0]}</div>
           </div>
           <div className="hero-art">
@@ -107,7 +109,7 @@ export default function HomePage() {
               {sportsDishes.length ? sportsDishes.map(dish => <div key={dish.id}><span><b>{dish.title[locale]}</b>{dish.tradition?.[locale] && <small>{dish.tradition[locale]}</small>}</span><strong>{dish.variants?.length ? `${locale === "bn" ? "থেকে" : "ab"} ${euro(Math.min(...dish.variants.map(variant => variant.price)))}` : euro((Math.round(dish.basePrice * 100) + Math.round(dish.fee * 100)) / 100)}</strong></div>) : <p>{locale === "bn" ? "এই মুহূর্তে বাছাই করা কোনো পদ নেই। পুরো মেনু দেখুন।" : "Aktuell sind keine ausgewählten Gerichte verfügbar. Entdecken Sie die ganze Karte."}</p>}
             </div>
             <small className="sports-note">{locale === "bn" ? "সাধারণ মেনুর মূল্য; অতিরিক্ত খাবার আলাদা। পাওয়া যাওয়া ও আয়োজনের বিবরণ পরে নিশ্চিত হবে।" : "Reguläre Kartenpreise; Extras separat. Verfügbarkeit und Veranstaltungsdetails werden abgestimmt."}</small>
-            <div className="sports-actions"><button className="button button-dark" onClick={() => { setCategory("all"); setBudgetCents(null); document.getElementById("menu")?.scrollIntoView({ behavior: "smooth" }); }}>{locale === "bn" ? "মেনু থেকে অর্ডার করুন" : "Aus der Karte bestellen"}<ArrowRight size={16} /></button><a href="/images/indoor-cricket-menu.svg" download>{locale === "bn" ? "পোস্টার ডাউনলোড" : "Plakat herunterladen"}</a></div>
+            <div className="sports-actions"><button className="button button-dark" onClick={openMenuBook}>{locale === "bn" ? "মেনু বুক থেকে অর্ডার করুন" : "Aus dem Menübuch bestellen"}<ArrowRight size={16} /></button><a href="/images/indoor-cricket-menu.svg" download>{locale === "bn" ? "পোস্টার ডাউনলোড" : "Plakat herunterladen"}</a></div>
           </div>
           <a className="sports-poster" href="/images/indoor-cricket-menu.svg" download aria-label={locale === "bn" ? "ইনডোর ক্রিকেট মেনু পোস্টার ডাউনলোড" : "Indoor-Cricket-Menüplakat herunterladen"}><img src="/images/indoor-cricket-menu.svg" alt={locale === "bn" ? "ইনডোর ক্রিকেটের হালকা রঙের নমুনা মেনু পোস্টার" : "Helles Indoor-Cricket-Plakat mit Beispielmenü"} loading="lazy" /></a>
         </section>
@@ -133,13 +135,13 @@ export default function HomePage() {
               <div className="adda-quote quote-student"><span aria-hidden="true">✺</span><p>{locale === "bn" ? "“আন্টি, বাসার মতো স্বাদ হবে তো?”" : "„Schmeckt es auch wie zu Hause?“"}</p><small>{locale === "bn" ? "ঘরের খাবারের টান" : "Ein Stück Zuhause"}</small></div>
               <div className="adda-quote quote-spice"><span aria-hidden="true">✿</span><p>{locale === "bn" ? "“পেঁয়াজটা একটু আলাদা দিয়েন!”" : "„Die Zwiebeln bitte extra!“"}</p><small>{locale === "bn" ? "যার যেমন পছন্দ" : "Jede:r hat eigene Wünsche"}</small></div>
             </div>
-            <div className="adda-foot"><span>{locale === "bn" ? "আপনারও আবদার আছে? কার্টের বিশেষ অনুরোধে লিখে দিন। ছাড় বা অতিরিক্ত কিছু নিশ্চিত নয়; পরে আলোচনা হবে।" : "Auch einen Wunsch? Schreiben Sie ihn bei der Bestellung dazu. Rabatte oder Extras sind nicht garantiert und werden später besprochen."}</span><button onClick={() => document.getElementById("menu")?.scrollIntoView({ behavior: "smooth" })}>{locale === "bn" ? "চলুন, খাবার দেখি" : "Gerichte entdecken"} <ArrowRight size={15} /></button></div>
+            <div className="adda-foot"><span>{locale === "bn" ? "আপনারও আবদার আছে? কার্টের বিশেষ অনুরোধে লিখে দিন। ছাড় বা অতিরিক্ত কিছু নিশ্চিত নয়; পরে আলোচনা হবে।" : "Auch einen Wunsch? Schreiben Sie ihn bei der Bestellung dazu. Rabatte oder Extras sind nicht garantiert und werden später besprochen."}</span><button onClick={openMenuBook}>{locale === "bn" ? "চলুন, খাবার দেখি" : "Gerichte entdecken"} <ArrowRight size={15} /></button></div>
           </div>
         </section>
         <section className="how-it-works" aria-labelledby="how-title">
           <div className="how-intro"><span className="section-kicker">FROM OUR TABLE TO YOURS</span><h2 id="how-title">{locale === "bn" ? "খাবেন কীভাবে? একদম সহজ!" : "So einfach geht’s"}</h2><p>{locale === "bn" ? "পছন্দের পদ বেছে নিন, বাকিটা আমরা কথা বলে মিলিয়ে নেব।" : "Wählen Sie Ihr Essen, alles Weitere stimmen wir persönlich ab."}</p></div>
           <div className="how-steps"><div><span>০১</span><b>{locale === "bn" ? "খাবার বাছাই" : "Gericht wählen"}</b><small>{locale === "bn" ? "মেনু বা বাজেট দেখে নিন" : "Karte und Budget entdecken"}</small></div><div><span>০২</span><b>{locale === "bn" ? "অনুরোধ পাঠান" : "Vorbestellen"}</b><small>{locale === "bn" ? "পিকআপ বা ডেলিভারি বেছে নিন" : "Abholung oder Lieferung wählen"}</small></div><div><span>০৩</span><b>{locale === "bn" ? "কথা হবে সরাসরি" : "Persönlich abstimmen"}</b><small>{locale === "bn" ? "সময়, খরচ ও পেমেন্ট পরে ঠিক হবে" : "Zeit, Kosten und Zahlung persönlich klären"}</small></div></div>
-          <button className="button button-dark" onClick={() => document.getElementById("menu")?.scrollIntoView({ behavior: "smooth" })}>{locale === "bn" ? "চলুন মেনুতে যাই" : "Zur Speisekarte"}<ArrowRight size={16} /></button>
+          <button className="button button-dark" onClick={openMenuBook}>{locale === "bn" ? "চলুন মেনু বুক দেখি" : "Zum Menübuch"}<ArrowRight size={16} /></button>
         </section>
         <main className="content-wrap" id="menu">
           <div className="section-heading">
@@ -167,7 +169,7 @@ export default function HomePage() {
           <div className="dish-grid">
             {filtered.map((dish, index) => <DishCard key={dish.id} dish={dish} index={index} locale={locale} maxBudgetCents={budgetCents}
               onAdd={(selected, variantId) => { try { addToCart(dish, selected, 1, variantId); notify(`${dish.title[locale]} · ${locale === "bn" ? "কার্টে যোগ হয়েছে" : "hinzugefügt"}`); } catch (error) { notify(error instanceof Error ? error.message : "Could not add dish."); } }}
-              onDetail={() => setDetail(detail === dish.id ? null : dish.id)}
+              onDetail={() => setSelectedDish(dish)}
               expanded={detail === dish.id} />)}
           </div>
           {filtered.length === 0 && <div className="empty-state"><CookingPot size={28} /><p>{budgetCents !== null ? (locale === "bn" ? "এই বিভাগে এই বাজেটে এখন কোনো পদ পাওয়া যাচ্ছে না। অন্য বাজেট বা বিভাগ বেছে নিন, অথবা উইশ লিস্টে জানান।" : "In dieser Kategorie ist für dieses Budget gerade kein Gericht verfügbar. Ändern Sie Budget oder Kategorie oder senden Sie einen Wunsch.") : (locale === "bn" ? "এই বিভাগে এখন কোনো পদ নেই।" : "In dieser Kategorie gibt es gerade keine Gerichte.")}</p>{budgetCents !== null && <button className="button button-dark" onClick={() => setTab("wishlist")}>{locale === "bn" ? "উইশ লিস্টে জানান" : "Wunsch senden"}</button>}</div>}
@@ -177,17 +179,18 @@ export default function HomePage() {
       {tab === "wishlist" && <WishlistPage onLogin={() => setAuthOpen(true)} notify={notify} />}
       {tab === "book" && <MenuBook locale={locale} />}
       {tab === "custom" && <CustomMenuPage onCart={() => setCartOpen(true)} onWishlist={() => setTab("wishlist")} notify={notify} />}
-      {tab === "orders" && <BuyerOrders onLogin={() => setAuthOpen(true)} onMenu={() => setTab("menu")} />}
+      {tab === "orders" && <BuyerOrders onLogin={() => setAuthOpen(true)} onMenu={openMenuBook} />}
       {tab === "seller" && <SellerPage onLogin={() => setAuthOpen(true)} notify={notify} />}
       {tab === "admin" && <AdminPage onLogin={() => setAuthOpen(true)} notify={notify} />}
 
       <footer className="footer">
-        <div className="footer-top"><a className="brand footer-brand" href="#" onClick={() => setTab("menu")}><span className="brand-mark"><img src="/images/musafir-traveler-logo.png" alt="" width={48} height={48} /></span><span><strong>{t("brand")}</strong><small>HAMBURG · COMMUNITY TABLE</small></span></a><p>{t("tagline")}</p><a href="mailto:hallo@musafircafe.de">hallo@musafircafe.de <ArrowDownRight size={15} /></a></div>
+        <div className="footer-top"><a className="brand footer-brand" href="#" onClick={openMenuBook}><span className="brand-mark"><img src="/images/musafir-traveler-logo.png" alt="" width={48} height={48} /></span><span><strong>{t("brand")}</strong><small>HAMBURG · COMMUNITY TABLE</small></span></a><p>{t("tagline")}</p><a href="mailto:musafircafehh@gmail.com">musafircafehh@gmail.com <ArrowDownRight size={15} /></a></div>
         <div className="footer-bottom"><span>© {new Date().getFullYear()} MUSAfir cafe · HAMBURG</span><span>{locale === "bn" ? "কমিউনিটি উদ্যোগ · অনলাইন পেমেন্ট নেই · ব্যক্তিগত তথ্য সুরক্ষিত" : "Community-Initiative · Keine Online-Zahlung · Datenschutz zuerst"}</span><a href="https://lipighor.com/">Web font · Lipighor</a></div>
       </footer>
 
       {cartOpen && <CartPanel total={total} onClose={() => setCartOpen(false)} onLogin={() => { setCartOpen(false); setAuthOpen(true); }} notify={notify} />}
       {authOpen && <AuthModal onClose={() => setAuthOpen(false)} notify={notify} />}
+      {selectedDish && <DishDetailModal dish={selectedDish} locale={locale} onClose={() => setSelectedDish(null)} notify={notify} />}
       {toast && <div className="toast"><Check size={16} />{toast}</div>}
     </div>
   );

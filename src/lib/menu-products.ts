@@ -25,6 +25,7 @@ export function menuBookProducts(sellerId: string): Dish[] {
       : item.description,
     history: { bn: "মুসাফির ক্যাফের ঘরোয়া রান্না।", de: "Hausgemacht vom Musafir Café." },
     taste: { bn: "ঘরোয়া স্বাদ; ঝাল জানাতে অর্ডারের নোট লিখুন।", de: "Hausgemacht; Schärfewunsch bitte in der Bestellnotiz angeben." },
+    ingredients: item.ingredients,
     category,
     spice: special ? 2 as const : 1 as const,
     image: item.image,

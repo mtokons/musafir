@@ -26,9 +26,11 @@ export interface SiteSettings {
   pageScale: number;
   /** Platform charge added on top of each product's base price. */
   feePercent: number;
+  /** Optional Google Apps Script relay that sends Gmail confirmations after checkout. */
+  emailRelayUrl: string;
 }
 
-export const defaultSiteSettings: SiteSettings = { banglaFont: "hind-siliguri", banglaScale: 112, pageScale: 100, feePercent: 10 };
+export const defaultSiteSettings: SiteSettings = { banglaFont: "hind-siliguri", banglaScale: 112, pageScale: 100, feePercent: 10, emailRelayUrl: "" };
 
 export const settingLimits = {
   banglaScale: { min: 90, max: 150 },
@@ -46,6 +48,7 @@ export function normalizeSiteSettings(raw: unknown): SiteSettings {
     banglaScale: clamp(value.banglaScale, settingLimits.banglaScale.min, settingLimits.banglaScale.max, defaultSiteSettings.banglaScale),
     pageScale: clamp(value.pageScale, settingLimits.pageScale.min, settingLimits.pageScale.max, defaultSiteSettings.pageScale),
     feePercent: clamp(value.feePercent, settingLimits.feePercent.min, settingLimits.feePercent.max, defaultSiteSettings.feePercent),
+    emailRelayUrl: typeof value.emailRelayUrl === "string" ? value.emailRelayUrl.trim().slice(0, 500) : "",
   };
 }
 
