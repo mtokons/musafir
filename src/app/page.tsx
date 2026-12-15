@@ -47,6 +47,7 @@ export default function HomePage() {
   const total = cartTotalCents(cart) / 100;
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(""), 3200); };
   const openMenuBook = () => { setTab("book"); setMobileMenu(false); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const goHome = () => { setTab("menu"); setMobileMenu(false); window.scrollTo({ top: 0, behavior: "smooth" }); };
   useScrollReveal(tab);
   const nav: { id: Tab; label: string }[] = [
     { id: "menu", label: t("menu") },
@@ -61,12 +62,12 @@ export default function HomePage() {
   return (
     <div className="site-shell">
       <header className="topbar">
-        <a className="brand" href="#" onClick={() => openMenuBook()} aria-label="Musafir Cafe menu">
+        <a className="brand" href="/" onClick={(event) => { event.preventDefault(); goHome(); }} aria-label="Musafir Cafe homepage">
           <span className="brand-mark"><img src="/images/musafir-traveler-logo.png" alt="" width={48} height={48} /></span>
           <span><strong>{t("brand")}</strong><small>HAMBURG · COMMUNITY TABLE</small></span>
         </a>
         <nav className={`main-nav ${mobileMenu ? "nav-open" : ""}`} aria-label="Main navigation">
-          {nav.map(item => <button key={item.id} className={tab === item.id ? "nav-link selected" : "nav-link"} onClick={() => { if (item.id === "menu") openMenuBook(); else setTab(item.id); setMobileMenu(false); }}>{item.label}{item.id === "book" && <i className="nav-new">NEW</i>}</button>)}
+          {nav.map(item => <button key={item.id} className={tab === item.id ? "nav-link selected" : "nav-link"} onClick={() => { if (item.id === "menu") goHome(); else { setTab(item.id); setMobileMenu(false); window.scrollTo({ top: 0, behavior: "smooth" }); } }}>{item.label}{item.id === "book" && <i className="nav-new">NEW</i>}</button>)}
         </nav>
         <div className="top-actions">
           <button className="locale-switch" aria-label="Switch language" onClick={() => setLocale(locale === "bn" ? "de" : "bn")}>
@@ -158,7 +159,7 @@ export default function HomePage() {
       {tab === "admin" && <AdminPage onLogin={() => setAuthOpen(true)} notify={notify} />}
 
       <footer className="footer">
-        <div className="footer-top"><a className="brand footer-brand" href="#" onClick={openMenuBook}><span className="brand-mark"><img src="/images/musafir-traveler-logo.png" alt="" width={48} height={48} /></span><span><strong>{t("brand")}</strong><small>HAMBURG · COMMUNITY TABLE</small></span></a><p>{t("tagline")}</p><a href="mailto:musafircafehh@gmail.com">musafircafehh@gmail.com <ArrowDownRight size={15} /></a></div>
+        <div className="footer-top"><a className="brand footer-brand" href="/" onClick={(event) => { event.preventDefault(); goHome(); }}><span className="brand-mark"><img src="/images/musafir-traveler-logo.png" alt="" width={48} height={48} /></span><span><strong>{t("brand")}</strong><small>HAMBURG · COMMUNITY TABLE</small></span></a><p>{t("tagline")}</p><a href="mailto:musafircafehh@gmail.com">musafircafehh@gmail.com <ArrowDownRight size={15} /></a></div>
         <div className="footer-bottom"><span>© {new Date().getFullYear()} MUSAfir cafe · HAMBURG</span><span>{locale === "bn" ? "কমিউনিটি উদ্যোগ · অনলাইন পেমেন্ট নেই · ব্যক্তিগত তথ্য সুরক্ষিত" : "Community-Initiative · Keine Online-Zahlung · Datenschutz zuerst"}</span><a href="https://lipighor.com/">Web font · Lipighor</a></div>
       </footer>
 
