@@ -2,6 +2,7 @@ import type { Localized } from "../types";
 
 export interface MenuBookItem {
   id: string;
+  code: string;
   name: Localized;
   description: Localized;
   ingredients: Localized;
@@ -16,15 +17,8 @@ export const pricePerKgOnRequest: Localized = { bn: "কেজি প্রত�
 
 export const specialItems: MenuBookItem[] = [
   {
-    id: "goru-aloo",
-    name: { bn: "আলু দিয়ে গরু ভুনা", de: "Rindfleisch-Bhuna mit Kartoffeln" },
-    description: { bn: "গরুর মাংস ও আলুর ঘন ঝোল-মশলা", de: "Rindfleisch-Bhuna mit Kartoffeln und Sauce" },
-    ingredients: { bn: "গরুর মাংস, আলু, পেঁয়াজ, টমেটো, আদা-রসুন, ঘন মশলা, কাঁচা মরিচ ও ভোজ্য তেল", de: "Rindfleisch, Kartoffeln, Zwiebeln, Tomaten, Ingwer, Knoblauch, Gewürze und Speiseöl" },
-    history: { bn: "আলু ও মাংসের একসঙ্গে রান্না বাংলার বড় টেবিলের জনপ্রিয় ঘরোয়া ধারা।", de: "Kartoffeln mit geschmortem Rindfleisch sind eine traditionelle bengalische Hausart." },
-    image: "/images/menu/goru-bhuna.jpg",
-  },
-  {
     id: "goru-bhuna",
+    code: "BH-101",
     name: { bn: "গরু ভুনা", de: "Rindfleisch-Bhuna" },
     description: { bn: "ধীরে কষানো ঝাল-মশলাদার গরুর মাংস", de: "Langsam geschmortes, würziges Rindfleisch" },
     ingredients: { bn: "গরুর মাংস, পেঁয়াজ, রসুন, আদা, টমেটো, লাল-হলুদ মশলা, কাঁচা মরিচ, সরিষার/ভোজ্য তেল", de: "Rindfleisch, Zwiebeln, Knoblauch, Ingwer, Tomaten, Gewürze, grüne Chilischoten und Speiseöl" },
@@ -32,15 +26,8 @@ export const specialItems: MenuBookItem[] = [
     image: "/images/menu/goru-bhuna.jpg",
   },
   {
-    id: "goru-aloo",
-    name: { bn: "আলু দিয়ে গরু ভুনা", de: "Rindfleisch-Bhuna mit Kartoffeln" },
-    description: { bn: "নরম আলু আর গরুর ঝোল মশলার এক দারুণ মিশেল", de: "Zart geschmortes Rindfleisch mit Kartoffeln und Sauce" },
-    ingredients: { bn: "গরুর মাংস, আলু, পেঁয়াজ, টমেটো, আদা-রসুন, ঘন মশলা, কাঁচা মরিচ ও ভোজ্য তেল", de: "Rindfleisch, Kartoffeln, Zwiebeln, Tomaten, Ingwer, Knoblauch, Gewürze und Speiseöl" },
-    history: { bn: "বাংলার ঘরোয়া রান্নায় আলু প্রায়ই মাংসের সঙ্গে রান্না হয়—স্বাদ বাড়ে, খাবারও বেশি মানুষ ভাগ করে খায়।", de: "Kartoffeln begleiten in bengalischen Haushalten häufig Fleischgerichte und machen die Soße besonders sättigend." },
-    image: "/images/menu/goru-bhuna.jpg",
-  },
-  {
     id: "murgi-bhuna",
+    code: "BH-102",
     name: { bn: "মুরগি ভুনা", de: "Hähnchen-Bhuna" },
     description: { bn: "ঘন মশলায় মাখানো দেশি স্টাইলের মুরগি", de: "Hähnchen in kräftiger Masala nach Hausart" },
     ingredients: { bn: "মুরগি, পেঁয়াজ, টমেটো, আদা-রসুন, হলুদ, মরিচ, গরম মশলা, কাঁচা মরিচ ও ভোজ্য তেল", de: "Hähnchen, Zwiebeln, Tomaten, Ingwer, Knoblauch, Gewürze und Speiseöl" },
@@ -49,6 +36,7 @@ export const specialItems: MenuBookItem[] = [
   },
   {
     id: "hash-bhuna",
+    code: "BH-103",
     name: { bn: "হাঁস ভুনা", de: "Enten-Bhuna" },
     description: { bn: "দাওয়াতের রাজা—ঝাল ঝাল হাঁসের মাংস", de: "Der Star jeder Einladung – würzige Ente" },
     ingredients: { bn: "হাঁসের মাংস, পেঁয়াজ, আদা-রসুন, টমেটো, গরম মশলা, কাঁচা মরিচ, ভাজা পেঁয়াজ ও তেল", de: "Entenfleisch, Zwiebeln, Ingwer, Knoblauch, Tomaten, Gewürze und Speiseöl" },
@@ -60,6 +48,7 @@ export const specialItems: MenuBookItem[] = [
 export const riceItems: MenuBookItem[] = [
   {
     id: "chicken-biryani",
+    code: "RC-201",
     name: { bn: "চিকেন বিরিয়ানি", de: "Chicken Biryani" },
     description: { bn: "সুগন্ধি চালে মুরগির জাদু", de: "Duftender Reis mit zartem Hähnchen" },
     ingredients: { bn: "বাসমতী বা সুগন্ধি চাল, মুরগি, পেঁয়াজ, দই, আদা-রসুন, এলাচ, দারুচিনি, জায়ফল, ঘি/তেল ও আচারের সঙ্গে অর্ধেক ডিম", de: "Duftender Reis, Hähnchen, Joghurt, Zwiebeln, Gewürze, Speiseöl und ein halbes Ei" },
@@ -68,6 +57,7 @@ export const riceItems: MenuBookItem[] = [
   },
   {
     id: "chicken-khichuri",
+    code: "RC-202",
     name: { bn: "চিকেন খিচুড়ি", de: "Chicken Khichuri" },
     description: { bn: "বৃষ্টি হোক বা না হোক—খিচুড়ি চলবেই", de: "Reis-Linsen-Klassiker mit Hähnchen" },
     ingredients: { bn: "চাল, ডাল, মুরগি, টমেটো, আদা-রসুন, হলুদ, গরম মশলা, অর্ধেক ডিম ও সালাদ", de: "Reis, Linsen, Hähnchen, Gewürze, ein halbes Ei und Salat" },
@@ -76,6 +66,7 @@ export const riceItems: MenuBookItem[] = [
   },
   {
     id: "plain-khichuri",
+    code: "RC-203",
     name: { bn: "সাদা খিচুড়ি", de: "Khichuri" },
     description: { bn: "চাল-ডালের সহজ অর্ধেক ডিম ও সালাদের খিচুড়ি", de: "Einfache Reis-Linsen-Khichuri mit Ei und Salat" },
     ingredients: { bn: "চাল, ডাল, পেঁয়াজ, আদা, হলুদ, মশলা, অর্ধেক ডিম ও সালাদ", de: "Reis, Linsen, Zwiebeln, Ingwer, Kurkuma, Gewürze, Ei und Salat" },
@@ -84,6 +75,7 @@ export const riceItems: MenuBookItem[] = [
   },
   {
     id: "vegetable-khichuri",
+    code: "RC-204",
     name: { bn: "সবজি খিচুড়ি", de: "Vegetarisches Khichuri" },
     description: { bn: "শাকসবজি ও ডালের নরম খিচুড়ি", de: "Cremige Reis-Linsen-Khichuri mit Gemüse" },
     ingredients: { bn: "চাল, ডাল, আলু, ফুলকপি, গাজর, মটর, পেঁয়াজ ও মশলা", de: "Reis, Linsen, Kartoffeln, Blumenkohl, Karotten, Erbsen und Gewürze" },
@@ -92,17 +84,28 @@ export const riceItems: MenuBookItem[] = [
   },
   {
     id: "beef-tehari",
+    code: "RC-205",
     name: { bn: "বিফ তেহারি", de: "Beef Tehari" },
     description: { bn: "পুরান ঢাকার স্বাদে সরিষার তেলের তেহারি", de: "Würziger Rindfleisch-Reis nach Alt-Dhaka-Art" },
     ingredients: { bn: "মাংস, আতপ/সুগন্ধি চাল, পেঁয়াজ, সরিষার তেল, কাঁচা মরিচ, আদা-রসুন, টমেটো ও গরম মশলা", de: "Rindfleisch, Reis, Zwiebeln, Senföl, grüne Chilischoten, Ingwer, Knoblauch und Gewürze" },
     history: { bn: "পুরান ঢাকার তেহারি শহরের পোশাকি খাবার হলেও সরিষার তেল ও ছোট মাংসের টুকরোয় অনন্য স্থানীয় স্বাদ।", de: "Tehari wird vor allem mit der Küche Alt-Dhakas verbunden und ist für seinen kräftigen Senfölgeschmack bekannt." },
     image: "/images/menu/beef-tehari.jpg",
   },
+  {
+    id: "plain-rice-murgi-dal",
+    code: "RC-206",
+    name: { bn: "সাদা ভাত · মুরগি ভুনা · ডাল চচ্চড়ি", de: "Reis · Hähnchen-Bhuna · Dal-Chorchori" },
+    description: { bn: "সাদা ভাত, মুরগি ভুনা ও সবজিসহ ডাল চচ্চড়ির কম্বো", de: "Weißer Reis mit Hähnchen-Bhuna und Gemüse-Dal-Chorchori" },
+    ingredients: { bn: "সাদা আতপ বাসমতী/মিলিত চাল, মুরগি ভুনা, ডাল, বেগুন, ফুলকপি, আলু, কাঁচা মরিচ ও মশলা", de: "Weißer Reis, Hähnchen-Bhuna, Linsen, Gemüse, grüne Chilischoten und Gewürze" },
+    history: { bn: "বাংলাদেশের সাধারণ দিনের খাবারের সবচেয়ে জনপ্রিয় প্লেট—ভাত, ভুনা ও চচ্চড়ি পাশাপাশি।", de: "Eine typische bengalische Alltagsplatte mit Reis, geschmorten Fleisch und Gemüse-Linsen." },
+    image: "/images/menu/plain-rice-murgi-dal-chorchori.jpg",
+  },
 ];
 
 export const snackItems: MenuBookItem[] = [
   {
     id: "singara",
+    code: "SN-301",
     name: { bn: "সিঙ্গারা", de: "Singara" },
     description: { bn: "আলুর পুরে মচমচে ত্রিকোণ", de: "Knusprig mit Kartoffelfüllung" },
     ingredients: { bn: "ময়দা, আলু, মটরশুঁটি/কিমা, পেঁয়াজ, আদা, মরিচ, চাট মশলা ও ভাজার তেল", de: "Weizenmehl, Kartoffeln, Erbsen/Hack, Zwiebeln, Ingwer, Gewürze und Bratöl" },
@@ -111,6 +114,7 @@ export const snackItems: MenuBookItem[] = [
   },
   {
     id: "somusa",
+    code: "SN-302",
     name: { bn: "সমুসা (সমুচা)", de: "Somusa (Samosa)" },
     description: { bn: "চায়ের কাপের সেরা সঙ্গী", de: "Der beste Begleiter zum Tee" },
     ingredients: { bn: "ময়দা, আলু, পেঁয়াজ, কাঁচামরিচ, আদা-রসুন, গোলমরিচ, লবণ, তেল ও চাটনি", de: "Mehl, Kartoffeln, Zwiebeln, Chilischoten, Ingwer, Knoblauch, Salz, Öl und Chutney" },
@@ -119,6 +123,7 @@ export const snackItems: MenuBookItem[] = [
   },
   {
     id: "patties",
+    code: "SN-303",
     name: { bn: "প্যাটিস", de: "Patties" },
     description: { bn: "ফ্লেকি পেস্ট্রিতে ঝাল পুর", de: "Blätterteig mit würziger Füllung" },
     ingredients: { bn: "পেস্ট্রি বা ময়দা, মুরগি/সবজি, পেঁয়াজ, গোলমরিচ, লবণ এবং ভাজা মশলা", de: "Blätterteig, Hähnchen/Gemüse, Zwiebeln, Pfeffer, Salz und Gewürze" },
@@ -127,6 +132,7 @@ export const snackItems: MenuBookItem[] = [
   },
   {
     id: "chicken-sandwich",
+    code: "SN-304",
     name: { bn: "চিকেন স্যান্ডউইচ", de: "Chicken-Sandwich" },
     description: { bn: "নরম পাউরুটি, মুরগি ও তাজা সবজি", de: "Weiches Brot mit Hähnchen und frischem Gemüse" },
     ingredients: { bn: "স্যান্ডউইচ পাউরুটি, রান্না মুরগি, শাক, টমেটো, শসা, মেয়োনিজ/সস ও মরিচ", de: "Sandwichbrot, Hähnchen, Salat, Tomate, Gurke, Mayo/Sauce und Pfeffer" },
@@ -135,18 +141,11 @@ export const snackItems: MenuBookItem[] = [
   },
   {
     id: "vegetable-sandwich",
+    code: "SN-305",
     name: { bn: "সবজি স্যান্ডউইচ", de: "Gemüse-Sandwich" },
     description: { bn: "নরম পাউরুটি, শাক ও শীতল সবজির মিশেল", de: "Weiches Brot mit Gemüse und frischem Salat" },
     ingredients: { bn: "স্যান্ডউইচ পাউরুটি, শসা, টমেটো, শাক, গাজর, মটর/মেয়োনিজ ও মরিচ", de: "Sandwichbrot, Gurke, Tomate, Salat, Karotte, Mayo und Pfeffer" },
     history: { bn: "স্যান্ডউইচ বাংলাদেশের আধুনিক স্কুল, অফিস ও চা-ক্যাফের সহজ নাশতা।", de: "Gemüse-Sandwiches sind ein beliebter moderner Snack für Schule, Büro und Café." },
-    image: "/images/menu/sandwich.jpg",
-  },
-  {
-    id: "vegetable-sandwich",
-    name: { bn: "সবজি স্যান্ডউইচ", de: "Gemüse-Sandwich" },
-    description: { bn: "নরম পাউরুটি, শাক ও শীতল সবজির মিশেল", de: "Weiches Brot mit Gemüse und frischem Salat" },
-    ingredients: { bn: "স্যান্ডউইচ পাউরুটি, শসা, টমেটো, শাক, গাজর, মটর/মেয়োনিজ ও মরিচ", de: "Sandwichbrot, Gurke, Tomate, Salat, Karotte, Mayo und Pfeffer" },
-    history: { bn: "স্যান্ডউইচ বাংলাদেশের আধুনিক স্কুল, অফিস ও চা-ক্যাফের সহজ শাকসেদ্ধ খাবার।", de: "Gemüse-Sandwiches sind in Bengalen ein beliebter moderner Snack für Schule, Büro und Café." },
     image: "/images/menu/sandwich.jpg",
   },
 ];
@@ -154,6 +153,7 @@ export const snackItems: MenuBookItem[] = [
 export const sweetItems: MenuBookItem[] = [
   {
     id: "kalo-jam",
+    code: "DS-401",
     name: { bn: "কালো জাম", de: "Kalo Jam" },
     description: { bn: "দেখতে কালো, স্বাদে মন ভোলানো রসের মিষ্টি", de: "Dunkle Milchbällchen in Zuckersirup" },
     ingredients: { bn: "খরার ক্ষীর/খইয়া, ময়দা, দুধ, গুড়/চিনি সিরাপ, এলাচ ও ঘি", de: "Milchkuchen/Khoya, Mehl, Milch, Zuckersirup, Kardamom und Ghee" },

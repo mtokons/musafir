@@ -25,6 +25,7 @@ export interface DishVariant {
 
 export interface Dish {
   id: string;
+  code?: string;
   title: Localized;
   description: Localized;
   ingredients?: Localized;

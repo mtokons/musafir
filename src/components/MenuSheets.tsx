@@ -49,7 +49,7 @@ function PhotoCard({ item, className = "" }: { item: MenuBookItem; className?: s
     <button type="button" className={`photo-card ${className}`} onClick={() => window.dispatchEvent(new CustomEvent("musafir-menu-detail", { detail: item }))} aria-label={`${item.name.bn} — বিস্তারিত`}>
       <img src={item.image} alt={`${item.name.bn} – ${item.name.de}`} />
       <div className="photo-card-text">
-        <h3>{item.name.bn}<small>{item.name.de}</small></h3>
+        <h3><span className="menu-code">{item.code}</span>{item.name.bn}<small>{item.name.de}</small></h3>
         <p>{item.description.bn}</p>
         <Price item={item} />
       </div>
@@ -90,7 +90,7 @@ export function SpecialSheet() {
           <button type="button" className={`special-row ${index % 2 ? "special-row-flip" : ""}`} key={item.id} onClick={() => window.dispatchEvent(new CustomEvent("musafir-menu-detail", { detail: item }))} aria-label={`${item.name.bn} — বিস্তারিত`}>
             <div className="special-photo"><img src={item.image} alt={`${item.name.bn} – ${item.name.de}`} /></div>
             <div className="special-text">
-              <h3>{item.name.bn}<small>{item.name.de}</small></h3>
+              <h3><span className="menu-code">{item.code}</span>{item.name.bn}<small>{item.name.de}</small></h3>
               <p>{item.description.bn}</p>
               <p className="sheet-de-line">{item.description.de}</p>
               <div className="special-chips">
@@ -110,7 +110,6 @@ export function SpecialSheet() {
 }
 
 export function RiceSheet() {
-  const [hero, ...rest] = riceItems;
   return (
     <Sheet className="sheet-rice" page={3}>
       <SheetHead
@@ -118,8 +117,7 @@ export function RiceSheet() {
         title={{ bn: "ভাত ছাড়া কি আর জমে?", de: "Ohne Reis? Niemals!" }}
         sub={{ bn: "চামচ রেডি, প্লেট রেডি—এবার শুধু খাওয়া!", de: "Löffel bereit, Teller bereit – los geht’s!" }}
       />
-      <PhotoCard item={hero} className="photo-card-hero" />
-      <div className="photo-pair">{rest.map(item => <PhotoCard item={item} key={item.id} />)}</div>
+      <div className="rice-grid">{riceItems.map(item => <PhotoCard item={item} key={item.id} />)}</div>
     </Sheet>
   );
 }
@@ -149,7 +147,7 @@ export function SweetSheet() {
       <button type="button" className="sweet-feature" onClick={() => window.dispatchEvent(new CustomEvent("musafir-menu-detail", { detail: item }))} aria-label={`${item.name.bn} — বিস্তারিত`}>
         <div className="sweet-photo"><img src={item.image} alt={`${item.name.bn} – ${item.name.de}`} /></div>
         <div className="sweet-text">
-          <h3>{item.name.bn}<small>{item.name.de}</small></h3>
+          <h3><span className="menu-code">{item.code}</span>{item.name.bn}<small>{item.name.de}</small></h3>
           <p>{item.description.bn}</p>
           <p className="sheet-de-line">{item.description.de}</p>
           <Price item={item} />
@@ -181,7 +179,7 @@ export function BackSheet() {
         </div>
         <div className="back-contact">
           <span>অর্ডার ও যোগাযোগ · Bestellung &amp; Kontakt</span>
-          <b>hallo@musafircafe.de</b>
+          <b>musafircafehh@gmail.com</b>
           <small>অথবা ওয়েবসাইটের মেনু থেকে অর্ডার করুন</small>
         </div>
         <p className="back-note">ছবি প্রতীকী · দাম ও প্রাপ্যতা আলোচনা সাপেক্ষে · হালাল<br />Abbildungen ähnlich · Preise &amp; Verfügbarkeit nach Absprache</p>

@@ -148,37 +148,6 @@ export default function HomePage() {
           <div className="how-steps"><div><span>০১</span><b>{locale === "bn" ? "খাবার বাছাই" : "Gericht wählen"}</b><small>{locale === "bn" ? "মেনু বা বাজেট দেখে নিন" : "Karte und Budget entdecken"}</small></div><div><span>০২</span><b>{locale === "bn" ? "অনুরোধ পাঠান" : "Vorbestellen"}</b><small>{locale === "bn" ? "পিকআপ বা ডেলিভারি বেছে নিন" : "Abholung oder Lieferung wählen"}</small></div><div><span>০৩</span><b>{locale === "bn" ? "কথা হবে সরাসরি" : "Persönlich abstimmen"}</b><small>{locale === "bn" ? "সময়, খরচ ও পেমেন্ট পরে ঠিক হবে" : "Zeit, Kosten und Zahlung persönlich klären"}</small></div></div>
           <button className="button button-dark" onClick={openMenuBook}>{locale === "bn" ? "চলুন মেনু বুক দেখি" : "Zum Menübuch"}<ArrowRight size={16} /></button>
         </section>
-        <main className="content-wrap" id="menu">
-          <div className="section-heading">
-            <div><span className="section-kicker">A TASTE OF HOME</span><h2>{locale === "bn" ? "আজ কী খাইবেন?" : "Heute auf dem Tisch"}</h2><p>{locale === "bn" ? "একটু দেখে নিন—পছন্দের কিছু পেয়ে যেতেও পারেন!" : "Schauen Sie mal – vielleicht ist Ihr Lieblingsgericht dabei!"}</p></div>
-            <span className="menu-count">{filtered.length.toString().padStart(2, "0")} <i>GERICHTE</i></span>
-          </div>
-          <section className="budget-finder" aria-labelledby="budget-title">
-            <div><h3 id="budget-title">{locale === "bn" ? "ভাই, ৬ ইউরোর মধ্যে কী পাওয়া যাবে?" : "Was gibt’s für bis zu 6 Euro?"}</h3><p>{locale === "bn" ? "আপনার বাজেট লিখুন, আমরা সেই দামের মধ্যে পাওয়া যায় এমন পদ দেখাব। অতিরিক্ত খাবার ও ডেলিভারি খরচ আলাদা।" : "Geben Sie Ihr Budget ein und entdecken Sie verfügbare Gerichte. Extras und Lieferkosten kommen gegebenenfalls hinzu."}</p></div>
-            <form onSubmit={event => {
-              event.preventDefault();
-              const value = Number(budgetInput);
-              const cents = Math.round(value * 100);
-              if (!budgetInput.trim() || !Number.isFinite(value) || value <= 0 || !Number.isSafeInteger(cents) || cents < 1) {
-                setBudgetError(locale === "bn" ? "একটি সঠিক বাজেট লিখুন।" : "Bitte geben Sie ein gültiges Budget ein.");
-                return;
-              }
-              setBudgetError(""); setCategory("all"); setBudgetCents(cents);
-            }}><label htmlFor="budget-amount">{locale === "bn" ? "আপনার বাজেট (€)" : "Ihr Budget (€)"}</label><div><input id="budget-amount" type="number" min="0.01" step="0.01" inputMode="decimal" value={budgetInput} onChange={event => setBudgetInput(event.target.value)} required /><button className="button button-dark">{locale === "bn" ? "খাবার খুঁজুন" : "Gerichte finden"}<ArrowRight size={15} /></button></div>{budgetError && <p className="form-error" role="alert">{budgetError}</p>}</form>
-          </section>
-          {budgetCents !== null && <div className="budget-active"><span>{locale === "bn" ? `${euro(budgetCents / 100)} পর্যন্ত পাওয়া যাচ্ছে এমন পদ` : `Verfügbare Gerichte bis ${euro(budgetCents / 100)}`}</span><button type="button" onClick={() => setBudgetCents(null)}>{locale === "bn" ? "সব খাবার দেখুন" : "Alle Gerichte anzeigen"} <X size={14} /></button></div>}
-          <div className="filter-row">
-            {categories.map(cat => <button key={cat} onClick={() => setCategory(cat)} className={`filter-pill ${category === cat ? "active" : ""}`}>{cat === "all" ? t("all") : t(cat)}</button>)}
-            <span className="filter-note"><Sparkles size={13} />{locale === "bn" ? "আজকের ঘরের রান্না" : "Heute hausgemacht"}</span>
-          </div>
-          <div className="dish-grid">
-            {filtered.map((dish, index) => <DishCard key={dish.id} dish={dish} index={index} locale={locale} maxBudgetCents={budgetCents}
-              onAdd={(selected, variantId) => { try { addToCart(dish, selected, 1, variantId); notify(`${dish.title[locale]} · ${locale === "bn" ? "কার্টে যোগ হয়েছে" : "hinzugefügt"}`); } catch (error) { notify(error instanceof Error ? error.message : "Could not add dish."); } }}
-              onDetail={() => setSelectedDish(dish)}
-              expanded={detail === dish.id} />)}
-          </div>
-          {filtered.length === 0 && <div className="empty-state"><CookingPot size={28} /><p>{budgetCents !== null ? (locale === "bn" ? "এই বিভাগে এই বাজেটে এখন কোনো পদ পাওয়া যাচ্ছে না। অন্য বাজেট বা বিভাগ বেছে নিন, অথবা উইশ লিস্টে জানান।" : "In dieser Kategorie ist für dieses Budget gerade kein Gericht verfügbar. Ändern Sie Budget oder Kategorie oder senden Sie einen Wunsch.") : (locale === "bn" ? "এই বিভাগে এখন কোনো পদ নেই।" : "In dieser Kategorie gibt es gerade keine Gerichte.")}</p>{budgetCents !== null && <button className="button button-dark" onClick={() => setTab("wishlist")}>{locale === "bn" ? "উইশ লিস্টে জানান" : "Wunsch senden"}</button>}</div>}
-        </main>
       </>}
 
       {tab === "wishlist" && <WishlistPage onLogin={() => setAuthOpen(true)} notify={notify} />}

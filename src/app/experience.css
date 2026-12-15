@@ -179,6 +179,12 @@ body { font-size: 16px; }
 .photo-card .sheet-price small { color: #cfd8cc; }
 .photo-card-hero { flex: 1.15; }
 .photo-pair { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 3cqw; margin-top: 3cqw; }
+.rice-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 2.4cqw; }
+.rice-grid .photo-card h3 { font-size: 2.7cqw; }
+.rice-grid .photo-card h3 small { font-size: 1.35cqw; }
+.rice-grid .photo-card p { font-size: 1.7cqw; }
+.rice-grid .photo-card-text { padding: 5cqw 2cqw 1.8cqw; }
+.rice-grid .sheet-price { font-size: 1.9cqw; }
 .photo-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 3cqw; }
 .photo-pair .photo-card h3, .photo-grid .photo-card h3 { font-size: 3.8cqw; }
 
@@ -350,6 +356,7 @@ body.pdf-open { overflow: hidden; }
 .dish-price { font-size: 24px; }
 .dish-time { font-size: 12px; }
 .sheet-price-live { font-size: 3cqw; font-weight: 700; }
+.menu-code { display: inline-flex; align-items: center; margin-right: 1.2cqw; padding: .5cqw 1.1cqw; border: .12cqw solid #b89b5a; border-radius: 2cqw; background: #fff8dc; color: #174f3e; font: 700 1.45cqw var(--sans); letter-spacing: .06em; vertical-align: .6cqw; }
 
 /* ===== Admin tools ===== */
 .admin-tools-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; margin-bottom: 20px; }

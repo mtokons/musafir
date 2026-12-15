@@ -19,6 +19,7 @@ const freeSides: Localized = { bn: " · সাথে রুটি ও সাল�
 export function menuBookProducts(sellerId: string): Dish[] {
   return groups.flatMap(({ items, category, special }) => items.map(item => ({
     id: menuProductId(item.id),
+    code: item.code,
     title: item.name,
     description: special
       ? { bn: item.description.bn + freeSides.bn, de: item.description.de + freeSides.de }

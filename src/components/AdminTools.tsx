@@ -193,7 +193,7 @@ function ProductRow({ dish }: { dish: Dish }) {
 
   return <form className="product-row" onSubmit={save}>
     <img src={dish.image} alt="" />
-    <div className="product-info"><b>{dish.title[locale]}</b><small>{dish.alias}{dish.unit ? ` · / ${dish.unit[locale]}` : ""}{dish.minQuantity ? ` · min. ${dish.minQuantity}` : ""}</small>
+    <div className="product-info"><b>{dish.code ? `${dish.code} · ` : ""}{dish.title[locale]}</b><small>{dish.alias}{dish.unit ? ` · / ${dish.unit[locale]}` : ""}{dish.minQuantity ? ` · min. ${dish.minQuantity}` : ""}</small>
       <select aria-label={`${dish.title[locale]} status`} value={dishAvailability(dish)} disabled={busy} onChange={async event => {
         const status = dishAvailabilityOptions.find(option => option === event.target.value);
         if (!status) return;
