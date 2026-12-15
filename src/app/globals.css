@@ -114,6 +114,27 @@ a { color: inherit; text-decoration: none; }
 .sports-actions a { color: #8b3529; text-decoration: underline; font-weight: 700; }
 .sports-poster { display: block; box-shadow: 0 10px 24px #684a2433; }
 .sports-poster img { display: block; width: 100%; height: auto; }
+.sports-promo { position: relative; overflow: hidden; isolation: isolate; background: linear-gradient(145deg, #fff1b5 0%, #f7df92 55%, #f0c868 100%); box-shadow: 0 24px 55px rgba(103,62,26,.16); }
+.sports-promo::before { content: ""; position: absolute; left: -60px; bottom: -70px; z-index: -1; width: 260px; height: 260px; border: 22px solid rgba(191,75,47,.12); border-radius: 50%; animation: sports-orbit 8s linear infinite; }
+.sports-promo::after { content: ""; position: absolute; right: 38%; top: -70px; z-index: -1; width: 150px; height: 150px; border: 18px solid rgba(23,79,62,.10); border-radius: 50%; animation: sports-pulse 3.6s ease-in-out infinite; }
+.sports-poster-wrap { position: relative; }
+.sports-poster { position: relative; z-index: 2; transform: rotate(1.5deg); transition: transform .45s cubic-bezier(.2,.7,.2,1), box-shadow .45s ease; }
+.sports-poster-wrap:hover .sports-poster { transform: rotate(-1deg) translateY(-8px) scale(1.025); box-shadow: 0 26px 42px rgba(78,54,24,.32); }
+.sports-ball { position: absolute; z-index: 3; width: 17px; height: 17px; border-radius: 50%; background: radial-gradient(circle at 30% 25%, #c75b3d 0 25%, #7a281c 26% 100%); box-shadow: 0 5px 12px rgba(92,43,26,.28); }
+.sports-ball::after { content: ""; position: absolute; left: 3px; top: 2px; width: 11px; height: 13px; border-left: 1px dashed #f7d8a3; border-radius: 50%; transform: rotate(-28deg); }
+.sports-ball-one { right: 8px; top: 18px; animation: cricket-bounce 2.4s ease-in-out infinite; }
+.sports-ball-two { left: -24px; bottom: 58px; animation: cricket-bounce 3.1s .4s ease-in-out infinite reverse; }
+.sports-sports-confetti { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.sports-sports-confetti span { position: absolute; width: 9px; height: 24px; border-radius: 9px; background: #b84a35; animation: confetti-fall 5.5s linear infinite; }
+.sports-sports-confetti span:nth-child(1) { left: 8%; top: -30px; transform: rotate(24deg); }
+.sports-sports-confetti span:nth-child(2) { left: 28%; top: -38px; background: #174f3e; animation-delay: 1s; }
+.sports-sports-confetti span:nth-child(3) { left: 50%; top: -26px; background: #d99a2b; animation-delay: 2.2s; }
+.sports-sports-confetti span:nth-child(4) { left: 70%; top: -35px; animation-delay: .6s; }
+.sports-sports-confetti span:nth-child(5) { left: 91%; top: -20px; background: #174f3e; animation-delay: 3s; }
+@keyframes sports-orbit { to { transform: rotate(360deg); } }
+@keyframes sports-pulse { 50% { transform: scale(1.18); opacity: .65; } }
+@keyframes cricket-bounce { 50% { transform: translateY(-18px) rotate(180deg); } }
+@keyframes confetti-fall { 0% { transform: translateY(-40px) rotate(0deg); opacity: 0; } 12% { opacity: 1; } 100% { transform: translateY(650px) rotate(520deg); opacity: .15; } }
 @media (max-width: 700px) {
   .sports-promo { margin: 12px 16px 35px; padding: 23px; grid-template-columns: 1fr; gap: 24px; }
   .sports-copy h2 { font-size: 30px; }

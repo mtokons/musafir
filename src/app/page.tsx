@@ -100,19 +100,6 @@ export default function HomePage() {
           <div className="hero-bottom"><span>01 — 05</span><span className="hero-line" /><span>MADE WITH CARE IN HAMBURG</span></div>
         </section>
         <SpecialSpotlight locale={locale} onOpen={openMenuBook} />
-        <section className="sports-promo" aria-labelledby="sports-title">
-          <div className="sports-copy">
-            <span className="sports-kicker">{locale === "bn" ? "ইনডোর ক্রিকেট · খাবারের আড্ডা" : "INDOOR-CRICKET · GEMEINSAM GENIESSEN"}</span>
-            <h2 id="sports-title">{locale === "bn" ? "খেলা জমুক, পেটও ভরুক!" : "Gemeinsam spielen, gemeinsam genießen!"}</h2>
-            <p>{locale === "bn" ? "মাঠের আড্ডার জন্য মেনু থেকে বাছাই করা কিছু পদ। ভাই, খেলার পর বিরিয়ানি হবে না?" : "Eine Auswahl aus unserer Karte für die gemeinsame Sportveranstaltung. Nach dem Spiel noch ein Biryani?"}</p>
-            <div className="sports-menu">
-              {sportsDishes.length ? sportsDishes.map(dish => <div key={dish.id}><span><b>{dish.title[locale]}</b>{dish.tradition?.[locale] && <small>{dish.tradition[locale]}</small>}</span><strong>{dish.variants?.length ? `${locale === "bn" ? "থেকে" : "ab"} ${euro(Math.min(...dish.variants.map(variant => variant.price)))}` : euro((Math.round(dish.basePrice * 100) + Math.round(dish.fee * 100)) / 100)}</strong></div>) : <p>{locale === "bn" ? "এই মুহূর্তে বাছাই করা কোনো পদ নেই। পুরো মেনু দেখুন।" : "Aktuell sind keine ausgewählten Gerichte verfügbar. Entdecken Sie die ganze Karte."}</p>}
-            </div>
-            <small className="sports-note">{locale === "bn" ? "সাধারণ মেনুর মূল্য; অতিরিক্ত খাবার আলাদা। পাওয়া যাওয়া ও আয়োজনের বিবরণ পরে নিশ্চিত হবে।" : "Reguläre Kartenpreise; Extras separat. Verfügbarkeit und Veranstaltungsdetails werden abgestimmt."}</small>
-            <div className="sports-actions"><button className="button button-dark" onClick={openMenuBook}>{locale === "bn" ? "মেনু বুক থেকে অর্ডার করুন" : "Aus dem Menübuch bestellen"}<ArrowRight size={16} /></button><a href="/images/indoor-cricket-menu.svg" download>{locale === "bn" ? "পোস্টার ডাউনলোড" : "Plakat herunterladen"}</a></div>
-          </div>
-          <a className="sports-poster" href="/images/indoor-cricket-menu.svg" download aria-label={locale === "bn" ? "ইনডোর ক্রিকেট মেনু পোস্টার ডাউনলোড" : "Indoor-Cricket-Menüplakat herunterladen"}><img src="/images/indoor-cricket-menu.svg" alt={locale === "bn" ? "ইনডোর ক্রিকেটের হালকা রঙের নমুনা মেনু পোস্টার" : "Helles Indoor-Cricket-Plakat mit Beispielmenü"} loading="lazy" /></a>
-        </section>
         <section className="community-strip">
           <div><span className="strip-icon"><Leaf size={17} /></span><span><b>{locale === "bn" ? "ঘরে তৈরি" : "Hausgemacht"}</b><small>{locale === "bn" ? "পরিচিত রান্নার ঐতিহ্য" : "Traditionelle Rezepte"}</small></span></div>
           <div><span className="strip-icon"><BadgeCheck size={17} /></span><span><b>{locale === "bn" ? "হালাল ও সতেজ" : "Halal & frisch"}</b><small>{locale === "bn" ? "কুকদের নিশ্চয়তা" : "Von unseren Köchen bestätigt"}</small></span></div>
@@ -136,6 +123,24 @@ export default function HomePage() {
               <div className="adda-quote quote-spice"><span aria-hidden="true">✿</span><p>{locale === "bn" ? "“পেঁয়াজটা একটু আলাদা দিয়েন!”" : "„Die Zwiebeln bitte extra!“"}</p><small>{locale === "bn" ? "যার যেমন পছন্দ" : "Jede:r hat eigene Wünsche"}</small></div>
             </div>
             <div className="adda-foot"><span>{locale === "bn" ? "আপনারও আবদার আছে? কার্টের বিশেষ অনুরোধে লিখে দিন। ছাড় বা অতিরিক্ত কিছু নিশ্চিত নয়; পরে আলোচনা হবে।" : "Auch einen Wunsch? Schreiben Sie ihn bei der Bestellung dazu. Rabatte oder Extras sind nicht garantiert und werden später besprochen."}</span><button onClick={openMenuBook}>{locale === "bn" ? "চলুন, খাবার দেখি" : "Gerichte entdecken"} <ArrowRight size={15} /></button></div>
+          </div>
+        </section>
+        <section className="sports-promo" aria-labelledby="sports-title">
+          <div className="sports-sports-confetti" aria-hidden="true"><span /><span /><span /><span /><span /></div>
+          <div className="sports-copy">
+            <span className="sports-kicker">{locale === "bn" ? "🏏 ইনডোর ক্রিকেট · টিম আড্ডা" : "🏏 INDOOR-CRICKET · TEAM-WEITERVERKNÜPFUNG"}</span>
+            <h2 id="sports-title">{locale === "bn" ? "খেলা জমুক, পেটও ভরুক!" : "Gemeinsam spielen, gemeinsam genießen!"}</h2>
+            <p>{locale === "bn" ? "ম্যাটে মারলেন ছয়, পেতে ছক্কা খাবার; ম্যাচের পর বিরিয়ানি-কিচুরি স্পেশাল।" : "Nach dem Spiel gehört die Gemeinschaft an den Tisch – mit Biryani, Khichuri und Snacks."}</p>
+            <div className="sports-menu">
+              {sportsDishes.length ? sportsDishes.map(dish => <div key={dish.id}><span><b>{dish.title[locale]}</b>{dish.tradition?.[locale] && <small>{dish.tradition[locale]}</small>}</span><strong>{dish.variants?.length ? `${locale === "bn" ? "থেকে" : "ab"} ${euro(Math.min(...dish.variants.map(variant => variant.price)))}` : euro((Math.round(dish.basePrice * 100) + Math.round(dish.fee * 100)) / 100)}</strong></div>) : <p>{locale === "bn" ? "কোথাও খেলা চলুক, ওখানেই খাবারের আড্ডা!" : "Wo gespielt wird, darf das Essen nicht fehlen!"}</p>}
+            </div>
+            <small className="sports-note">{locale === "bn" ? "দলভিত্তিক অর্ডারের আগে পছন্দের পদ ও পরিমাণ জানালে আয়োজন সহজ হয়।" : "Für Teamveranstaltungen bitte Gerichte und Mengen vorab abstimmen."}</small>
+            <div className="sports-actions"><button className="button button-dark" onClick={openMenuBook}>{locale === "bn" ? "টিম মেনু দেখুন" : "Team-Menü ansehen"}<ArrowRight size={16} /></button><a href="/images/indoor-cricket-menu.svg" download>{locale === "bn" ? "পোস্টার ডাউনলোড" : "Plakat herunterladen"}</a></div>
+          </div>
+          <div className="sports-poster-wrap">
+            <span className="sports-ball sports-ball-one" aria-hidden="true" />
+            <span className="sports-ball sports-ball-two" aria-hidden="true" />
+            <a className="sports-poster" href="/images/indoor-cricket-menu.svg" download aria-label={locale === "bn" ? "ইনডোর ক্রিকেট মেনু পোস্টার ডাউনলোড" : "Indoor-Cricket-Menüplakat herunterladen"}><img src="/images/indoor-cricket-menu.svg" alt={locale === "bn" ? "ইনডোর ক্রিকেটের অ্যাকশন মেনু পোস্টার" : "Action-Poster für das Indoor-Cricket-Menü"} loading="lazy" /></a>
           </div>
         </section>
         <section className="how-it-works" aria-labelledby="how-title">

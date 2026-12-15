@@ -80,7 +80,7 @@ export const riceItems: MenuBookItem[] = [
     description: { bn: "চাল-ডালের সহজ অর্ধেক ডিম ও সালাদের খিচুড়ি", de: "Einfache Reis-Linsen-Khichuri mit Ei und Salat" },
     ingredients: { bn: "চাল, ডাল, পেঁয়াজ, আদা, হলুদ, মশলা, অর্ধেক ডিম ও সালাদ", de: "Reis, Linsen, Zwiebeln, Ingwer, Kurkuma, Gewürze, Ei und Salat" },
     history: { bn: "বৃষ্টি ও ছুটির দিনে বাংলার সাদা খিচুড়ি একটি ধ্রুপদী আরামদায়ক খাবার।", de: "Khichuri ist in Bangladesch ein klassisches Trostessen bei Regen und Feiertagen." },
-    image: "/images/menu/chicken-khichuri.jpg",
+    image: "/images/menu/plain-khichuri.jpg",
   },
   {
     id: "vegetable-khichuri",
@@ -88,23 +88,7 @@ export const riceItems: MenuBookItem[] = [
     description: { bn: "শাকসবজি ও ডালের নরম খিচুড়ি", de: "Cremige Reis-Linsen-Khichuri mit Gemüse" },
     ingredients: { bn: "চাল, ডাল, আলু, ফুলকপি, গাজর, মটর, পেঁয়াজ ও মশলা", de: "Reis, Linsen, Kartoffeln, Blumenkohl, Karotten, Erbsen und Gewürze" },
     history: { bn: "সবজি খিচুড়ি বাংলা পরিবারের সহজ, পুষ্টিকর ও বৃষ্টির দিনের খাবার।", de: "Gemüse-Khichuri ist eine traditionelle vegetarische Variante in Bengalen." },
-    image: "/images/menu/chicken-khichuri.jpg",
-  },
-  {
-    id: "plain-khichuri",
-    name: { bn: "সাদা খিচুড়ি", de: "Khichuri" },
-    description: { bn: "চাল-ডালের সহজ, মোলায়েম ঘরোয়া খিচুড়ি", de: "Einfache cremige Reis-Linsen-Kost" },
-    ingredients: { bn: "চাল, মুগডাল, আদা, হলুদ, টমেটো, পেঁয়াজ, মশলা, ঘি/তেল, অর্ধেক ডিম ও সালাদ", de: "Reis, Mung-Dal, Ingwer, Kurkuma, Zwiebeln, Gewürze, ein halbes Ei und Salat" },
-    history: { bn: "বাংলার সহজ খিচুড়ি এক ধরনের কমন ঘরোয়া ও ভক্তিমূলক আহার। বৃষ্টি, পূজা বা অসুস্থতার সময় জনপ্রিয়।", de: "Khichuri gehört zur einfachen Hausküche Bengalens und wird traditionell auch bei Festlichkeiten serviert." },
-    image: "/images/menu/chicken-khichuri.jpg",
-  },
-  {
-    id: "vegetable-khichuri",
-    name: { bn: "সবজি খিচুড়ি", de: "Vegetarisches Khichuri" },
-    description: { bn: "শাকসবজি আর ডালের নরম, স্বাস্থ্যকর খিচুড়ি", de: "Cremiges Reis-Linsen-Gericht mit Gemüse" },
-    ingredients: { bn: "চাল, ডাল, আলু, ফুলকপি, গাজর, মটর, পেঁয়াজ, আদা, হলুদ ও গরম মশলা", de: "Reis, Linsen, Kartoffeln, Blumenkohl, Karotten, Erbsen, Zwiebeln und Gewürze" },
-    history: { bn: "বাংলার পরিবারে বোরহানি বা তরকারির পাশাপাশি সবজি খিচুড়ি বৃষ্টির দিনে একটি ঘরোয়া খাবার।", de: "Gemüse-Khichuri ist eine vegetarische Variante der bengalischen Reis-Linsen-Tradition." },
-    image: "/images/menu/chicken-khichuri.jpg",
+    image: "/images/menu/vegetable-khichuri.jpg",
   },
   {
     id: "beef-tehari",

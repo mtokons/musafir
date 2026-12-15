@@ -90,7 +90,8 @@ export function PlatformFeeSettings() {
 
 const productImages = [
   "/images/menu/goru-bhuna.jpg", "/images/menu/murgi-bhuna.jpg", "/images/menu/hash-bhuna.jpg", "/images/chicken-biryani.jpg",
-  "/images/menu/chicken-khichuri.jpg", "/images/menu/beef-tehari.jpg", "/images/menu/singara.jpg", "/images/vegetable-samosa.jpg",
+  "/images/menu/chicken-khichuri.jpg", "/images/menu/plain-khichuri.jpg", "/images/menu/vegetable-khichuri.jpg",
+  "/images/menu/beef-tehari.jpg", "/images/menu/singara.jpg", "/images/vegetable-samosa.jpg",
   "/images/menu/patties.jpg", "/images/menu/sandwich.jpg", "/images/menu/kalo-jam.jpg", "/images/paratha-dal.jpg",
   "/images/saffron-kheer.jpg", "/images/dal-puri.jpg",
 ];
