@@ -5,7 +5,7 @@ import {
   type ReactNode,
 } from "react";
 import {
-  createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut,
+  createUserWithEmailAndPassword, sendPasswordResetEmail, signInWithEmailAndPassword, signOut,
   onAuthStateChanged,
   type UserCredential,
 } from "firebase/auth";
@@ -36,6 +36,7 @@ interface Message { id: string; dishId: string; from: string; role: Role; text: 
 interface AppContextValue {
   locale: Locale; setLocale: (locale: Locale) => void; t: (key: TranslationKey) => string;
   user: CommunityUser | null; login: (email: string, password: string, name?: string, phone?: string, district?: string, register?: boolean) => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
   previewAdmin: () => void;
   setDemoAdminCredentials: (id: string, password: string) => Promise<void>;
   logout: () => Promise<void>; dishes: Dish[]; wishes: Wish[]; orders: CommunityOrder[]; ledger: LedgerRecord[];
@@ -240,6 +241,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     setUser(profile);
     if (!isFirebaseConfigured && typeof window !== "undefined") localStorage.setItem("musafir-user", JSON.stringify(profile));
+  };
+  const resetPassword = async (email: string) => {
+    const normalizedEmail = email.trim();
+    if (!normalizedEmail) throw new Error("Please enter your email address.");
+    if (!isFirebaseConfigured || !auth) {
+      throw new Error("Demo mode: password reset is unavailable. An administrator can reset the local demo login.");
+    }
+    await sendPasswordResetEmail(auth, normalizedEmail);
   };
   const previewAdmin = () => {
     if (isFirebaseConfigured) return;
@@ -511,7 +520,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
 
   const value: AppContextValue = {
-    locale, setLocale, t, user, login, previewAdmin, setDemoAdminCredentials, logout, dishes, wishes, orders, ledger, cart, tab, setTab, siteSettings, updateSiteSettings, applyFeeToAllDishes, addProduct, deleteDish,
+    locale, setLocale, t, user, login, resetPassword, previewAdmin, setDemoAdminCredentials, logout, dishes, wishes, orders, ledger, cart, tab, setTab, siteSettings, updateSiteSettings, applyFeeToAllDishes, addProduct, deleteDish,
     addToCart, removeFromCart, setCartQuantity, placeOrder, updateOrderStatus, updateDeliveryStatus, updateCookOrderStatus, sellerApplicants, requestSeller, markSellerContacted, approveSeller,
     addWish, acceptWish, addDish, updateDishAvailability, updateDishPricing, updatePayment, addExpense,
     messages, sendMessage, demo: !isFirebaseConfigured, notifications,

@@ -250,7 +250,7 @@ function CartPanel({ total, onClose, onLogin, notify }: { total: number; onClose
 }
 
 function AuthModal({ onClose, notify }: { onClose: () => void; notify: (message: string) => void }) {
-  const { t, locale, login, demo, previewAdmin, setTab } = useApp();
+  const { t, locale, login, resetPassword, demo, previewAdmin, setTab } = useApp();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -258,27 +258,74 @@ function AuthModal({ onClose, notify }: { onClose: () => void; notify: (message:
   const [password, setPassword] = useState("");
   const [register, setRegister] = useState(false);
   const [error, setError] = useState("");
+  const [resetView, setResetView] = useState(false);
+  const [resetMessage, setResetMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
   async function submit(e: FormEvent) {
     e.preventDefault(); setBusy(true); setError("");
     try { await login(email, password, name, phone, district, register); onClose(); notify(locale === "bn" ? "স্বাগতম!" : "Willkommen!"); }
-    catch (err) { setError(err instanceof Error ? err.message : "Anmeldung fehlgeschlagen"); }
+    catch (err) {
+      const message = err instanceof Error ? err.message : "";
+      if (message.includes("invalid-credential") || message.includes("wrong-password") || message.includes("invalid-login-credentials")) {
+        setError(locale === "bn" ? "ইমেইল বা পাসওয়ার্ড সঠিক নয়। আবার চেষ্টা করুন।" : "E-Mail oder Passwort ist nicht korrekt. Bitte versuchen Sie es erneut.");
+      } else if (message.includes("user-not-found")) {
+        setError(locale === "bn" ? "এই ইমেইল দিয়ে কোনো অ্যাকাউন্ট পাওয়া যায়নি।" : "Für diese E-Mail wurde kein Konto gefunden.");
+      } else if (message.includes("too-many-requests")) {
+        setError(locale === "bn" ? "অনেকবার চেষ্টা করা হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।" : "Zu viele Versuche. Bitte versuchen Sie es später erneut.");
+      } else {
+        setError(message || (locale === "bn" ? "প্রবেশ করা যায়নি। আবার চেষ্টা করুন।" : "Anmeldung fehlgeschlagen. Bitte erneut versuchen."));
+      }
+    }
     finally { setBusy(false); }
+  }
+  async function submitReset(e: FormEvent) {
+    e.preventDefault(); setBusy(true); setResetMessage(""); setError("");
+    try {
+      await resetPassword(email);
+      setResetMessage(locale === "bn" ? "পাসওয়ার্ড রিসেট লিংক আপনার ইমেইলে পাঠানো হয়েছে।" : "Der Link zum Zurücksetzen wurde per E-Mail gesendet.");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "";
+      if (message.includes("invalid-email")) {
+        setError(locale === "bn" ? "সঠিক ইমেইল ঠিকানা লিখুন।" : "Bitte geben Sie eine gültige E-Mail-Adresse ein.");
+      } else if (message.includes("too-many-requests")) {
+        setError(locale === "bn" ? "অনেকবার চেষ্টা করা হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।" : "Zu viele Versuche. Bitte später erneut versuchen.");
+      } else if (message.includes("Demo mode")) {
+        setError(message);
+      } else {
+        setError(locale === "bn" ? "এই মুহূর্তে রিসেট ইমেইল পাঠানো যায়নি। কিছুক্ষণ পরে আবার চেষ্টা করুন।" : "Die Zurücksetzungs-E-Mail konnte jetzt nicht gesendet werden.");
+      }
+    } finally { setBusy(false); }
   }
   return <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && onClose()}><div className="auth-modal">
     <button className="modal-close" onClick={onClose} aria-label="Close"><X size={18} /></button>
-    <span className="section-kicker">MUSAFIR · HAMBURG</span><h2>{register ? (locale === "bn" ? "অ্যাকাউন্ট তৈরি করুন" : "Konto erstellen") : (locale === "bn" ? "আবার স্বাগতম" : "Willkommen zurück")}</h2><p>{register ? (locale === "bn" ? "প্রথমে কমিউনিটি সদস্য হিসেবে নিবন্ধন করুন। কুক হতে পরে আবেদন করতে পারবেন।" : "Registrieren Sie sich als Mitglied. Für ein Kochkonto können Sie sich anschließend bewerben.") : (locale === "bn" ? "আপনার ক্রেতা, অনুমোদিত কুক বা অ্যাডমিন অ্যাকাউন্টে প্রবেশ করুন।" : "Melden Sie sich mit Ihrem Mitglieds-, freigegebenen Koch- oder Admin-Konto an.")}</p>
+    <span className="section-kicker">MUSAFIR · HAMBURG</span>
+    <h2>{resetView ? (locale === "bn" ? "পাসওয়ার্ড পুনরুদ্ধার" : "Passwort zurücksetzen") : register ? (locale === "bn" ? "অ্যাকাউন্ট তৈরি করুন" : "Konto erstellen") : (locale === "bn" ? "আবার স্বাগতম" : "Willkommen zurück")}</h2>
+    <p>{resetView ? (locale === "bn" ? "নিবন্ধিত ইমেইলে নিরাপদ রিসেট লিংক পাঠানো হবে।" : "Wir senden einen sicheren Reset-Link an Ihre registrierte E-Mail.") : register ? (locale === "bn" ? "প্রথমে কমিউনিটি সদস্য হিসেবে নিবন্ধন করুন। কুক হতে পরে আবেদন করতে পারবেন।" : "Registrieren Sie sich als Mitglied. Für ein Kochkonto können Sie sich anschließend bewerben.") : (locale === "bn" ? "আপনার ক্রেতা, অনুমোদিত কুক বা অ্যাডমিন অ্যাকাউন্টে প্রবেশ করুন।" : "Melden Sie sich mit Ihrem Mitglieds-, freigegebenen Koch- oder Admin-Konto an.")}</p>
     {demo && <div className="demo-banner"><Sparkles size={14} />{t("demoMode")}</div>}
-    <div className="auth-mode"><button type="button" className={!register ? "selected" : ""} onClick={() => { setRegister(false); setError(""); }}>{t("signIn")}</button><button type="button" className={register ? "selected" : ""} onClick={() => { setRegister(true); setError(""); }}>{t("register")}</button></div>
-    <form onSubmit={submit} className="form-stack">
+    {!resetView && <div className="auth-mode"><button type="button" className={!register ? "selected" : ""} onClick={() => { setRegister(false); setResetView(false); setResetMessage(""); setError(""); }}>{t("signIn")}</button><button type="button" className={register ? "selected" : ""} onClick={() => { setRegister(true); setResetView(false); setResetMessage(""); setError(""); }}>{t("register")}</button></div>}
+    {resetView ? <form onSubmit={submitReset} className="form-stack reset-password-form">
+      <label>{t("email")}<input type={demo ? "text" : "email"} autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="name@example.com" required /></label>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {resetMessage && <p className="auth-success" role="status">{resetMessage}</p>}
+      <button className="button button-dark wide-button" disabled={busy}>{busy ? "…" : (locale === "bn" ? "রিসেট লিংক পাঠান" : "Reset-Link senden")}<ArrowRight size={16} /></button>
+      <button type="button" className="auth-secondary" onClick={() => { setResetView(false); setResetMessage(""); setError(""); }}>{locale === "bn" ? "লগইন স্ক্রিনে ফিরুন" : "Zur Anmeldung zurück"}</button>
+    </form> : <form onSubmit={submit} className="form-stack">
       {register && <label>{t("name")}<input value={name} onChange={e => setName(e.target.value)} placeholder={locale === "bn" ? "যেমন: আমিনা" : "z. B. Amina"} required /></label>}
       <label>{demo && !register ? (locale === "bn" ? "ইমেইল / ডেমো অ্যাডমিন আইডি" : "E-Mail / Demo-Admin-ID") : t("email")}<input type={demo && !register ? "text" : "email"} autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} placeholder={demo && !register ? (locale === "bn" ? "ইমেইল বা ডেমো অ্যাডমিন আইডি" : "E-Mail oder Demo-Admin-ID") : "name@example.com"} required /></label>
       {register && <><label>{t("phone")}<input type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+49 ..." required /></label><label>{t("district")}<select value={district} onChange={e => setDistrict(e.target.value)}>{["Altona", "Eimsbüttel", "Wandsbek", "Hamburg-Mitte", "Harburg", "Bergedorf"].map(area => <option key={area}>{area}</option>)}</select></label></>}
       <label>{t("password")}<input type="password" autoComplete={register ? "new-password" : "current-password"} value={password} onChange={e => setPassword(e.target.value)} minLength={register ? 6 : undefined} required /></label>
-      {error && <p className="form-error">{error}</p>}
+      {!register && <button type="button" className="forgot-password" onClick={() => { setResetView(true); setResetMessage(""); setError(""); }}>{locale === "bn" ? "পাসওয়ার্ড ভুলে গেছেন?" : "Passwort vergessen?"}</button>}
+      {error && <p className="form-error" role="alert">{error}</p>}
       <button className="button button-dark wide-button" disabled={busy}>{busy ? "…" : register ? t("register") : t("signIn")}<ArrowRight size={16} /></button>
-    </form>
-    <p className="auth-footnote">{demo ? (locale === "bn" ? "এটি নিরাপদ অ্যাকাউন্ট নয়; আসল ব্যক্তিগত তথ্য বা পাসওয়ার্ড ব্যবহার করবেন না।" : "Nur Vorschau, kein sicheres Konto. Keine echten persönlichen Daten oder Passwörter verwenden.") : (locale === "bn" ? "যোগাযোগের তথ্য শুধু অর্ডার সমন্বয়ের জন্য ব্যবহৃত হবে।" : "Kontaktdaten werden nur zur Abstimmung Ihrer Bestellung verwendet.")}</p>
+    </form>}
+    <p className="auth-footnote">{demo ? (locale === "bn" ? "এটি নিরাপদ অ্যাকাউন্ট নয়; আসল ব্যক্তিগত তথ্য বা পাসওয়ার্ড ব্যবহার করবেন না।" : "Nur Vorschau, kein sicheres Konto. Keine echten persönlichen Daten oder Passwörter verwenden.") : (locale === "bn" ? "যোগাযোগের তথ্য শুধু অর্ডার সমন্বয়ের জন্য ব্যবহৃত হবে।" : "Kontaktdaten werden nur zur Abstimmung Ihrer Bestellung verwendet.")}</p>
     {demo && <button className="demo-admin-link" type="button" onClick={() => { previewAdmin(); setTab("admin"); onClose(); }}>{locale === "bn" ? "শুধু ডেমো: অ্যাডমিন প্রিভিউ" : "Nur Demo: Admin-Vorschau"}</button>}
   </div></div>;
 }
