@@ -14,7 +14,7 @@ import {
 } from "firebase/firestore";
 import { auth, db, isFirebaseConfigured } from "./lib/firebase";
 import { initialDishes, initialLedger, initialWishes } from "./data";
-import { cartTotalCents, unitPriceCents } from "./lib/pricing";
+import { calculateDiscountCents, cartTotalCents, unitPriceCents } from "./lib/pricing";
 import { canApproveSeller, validateOrderLines } from "./lib/order-validation";
 import { dishAvailability, dishAvailabilityOptions } from "./lib/dish-availability";
 import { deliveryStatuses, validateRequestedFor } from "./lib/order-fulfilment";
@@ -33,6 +33,17 @@ const dictionary: Record<Locale, Record<TranslationKey, string>> = {
 };
 
 interface Message { id: string; dishId: string; from: string; role: Role; text: string }
+export interface PhoneOrderInput {
+  buyerName: string;
+  buyerPhone: string;
+  buyerAddress?: string;
+  fulfilment: CommunityOrder["fulfilment"];
+  requestedFor?: string;
+  note: string;
+  items: CartLine[];
+  discountType?: "percent" | "fixed";
+  discountValue?: number;
+}
 interface AppContextValue {
   locale: Locale; setLocale: (locale: Locale) => void; t: (key: TranslationKey) => string;
   user: CommunityUser | null; login: (email: string, password: string, name?: string, phone?: string, district?: string, register?: boolean) => Promise<void>;
@@ -44,6 +55,8 @@ interface AppContextValue {
   siteSettings: SiteSettings; updateSiteSettings: (changes: Partial<SiteSettings>) => Promise<void>;
   applyFeeToAllDishes: () => Promise<number>; addProduct: (dish: Dish) => Promise<void>; deleteDish: (id: string) => Promise<void>;
   removeFromCart: (index: number) => void; setCartQuantity: (index: number, quantity: number) => void; placeOrder: (fulfilment: CommunityOrder["fulfilment"], note: string, requestedFor?: string) => Promise<CommunityOrder>;
+  createPhoneOrder: (input: PhoneOrderInput) => Promise<CommunityOrder>;
+  applyOrderDiscount: (id: string, discountType: "percent" | "fixed", discountValue: number) => Promise<void>;
   updateOrderStatus: (id: string, status: string) => void;
   updateDeliveryStatus: (id: string, status: DeliveryStatus) => Promise<void>;
   updateCookOrderStatus: (id: string, status: CookOrderStatus) => Promise<void>;
@@ -497,6 +510,67 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     return updates.length;
   };
+  const createPhoneOrder = async (input: PhoneOrderInput): Promise<CommunityOrder> => {
+    if (!user || user.role !== "admin") throw new Error("Administrator access required.");
+    if (!input.buyerName.trim() || !input.buyerPhone.trim()) throw new Error("Buyer name and phone number are required.");
+    if (!input.items.length) throw new Error("Add at least one item.");
+    const subtotalCents = cartTotalCents(input.items);
+    const feeCents = input.items.reduce((sum, line) => sum + Math.round(line.dish.fee * 100) * line.quantity, 0);
+    const discountCents = calculateDiscountCents(subtotalCents, input.discountType, input.discountValue);
+    const totalCents = Math.max(0, subtotalCents - discountCents);
+    const id = `phn-${crypto.randomUUID()}`;
+    const order: CommunityOrder = {
+      id,
+      code: `MCH-${id.replace(/^phn-/, "").slice(0, 6).toUpperCase()}`,
+      buyerId: `phone-${id.slice(-6)}`,
+      buyerName: input.buyerName.trim(),
+      buyerPhone: input.buyerPhone.trim(),
+      ...(input.buyerAddress?.trim() ? { buyerAddress: input.buyerAddress.trim() } : {}),
+      items: input.items,
+      subtotal: subtotalCents / 100,
+      ...(discountCents > 0 && input.discountType ? { discountType: input.discountType, discountValue: input.discountValue ?? 0, discountAmount: discountCents / 100 } : {}),
+      total: totalCents / 100,
+      feeTotal: feeCents / 100,
+      fulfilment: input.fulfilment,
+      ...(input.requestedFor ? { requestedFor: input.requestedFor } : {}),
+      ...(input.fulfilment === "delivery" ? { deliveryStatus: "awaiting_coordination" as const } : {}),
+      source: "phone",
+      note: input.note.trim().slice(0, 1000),
+      status: "accepted",
+      payment: "Pending",
+      date: new Date().toISOString(),
+    };
+    if (db && isFirebaseConfigured) {
+      await setDoc(doc(db, "orders", id), { ...order, sellerIds: [...new Set(input.items.map(item => item.dish.sellerId))] });
+    }
+    const nextOrders = [order, ...orders];
+    persist("musafir-orders", nextOrders, setOrders);
+    const nextLedger = [
+      { id: `${order.id}-sale`, kind: "sale" as const, detail: `${order.code} (Phone) · ${order.items.map(x => `${x.quantity}× ${x.dish.title.bn}`).join(", ")}`, amount: order.total, payment: "Pending" as const, cook: order.items[0]?.dish.alias || "Musafir Kitchen" },
+      { id: `${order.id}-fee`, kind: "fee" as const, detail: `Service fee · ${order.code}`, amount: order.feeTotal, payment: "Pending" as const, cook: order.items[0]?.dish.alias || "Musafir Kitchen" },
+      ...ledger,
+    ];
+    persist("musafir-ledger", nextLedger, setLedger);
+    return order;
+  };
+  const applyOrderDiscount = async (id: string, discountType: "percent" | "fixed", discountValue: number) => {
+    if (!user || user.role !== "admin") throw new Error("Administrator access required.");
+    const target = orders.find(order => order.id === id);
+    if (!target) throw new Error("Order not found.");
+    const subtotalCents = Math.round((target.subtotal ?? cartTotalCents(target.items) / 100) * 100);
+    const discountCents = calculateDiscountCents(subtotalCents, discountType, discountValue);
+    const total = Math.max(0, subtotalCents - discountCents) / 100;
+    const patch = {
+      subtotal: subtotalCents / 100,
+      discountType,
+      discountValue: Math.max(0, discountValue),
+      discountAmount: discountCents / 100,
+      total,
+    };
+    if (db && isFirebaseConfigured) await updateDoc(doc(db, "orders", id), patch);
+    persist("musafir-orders", orders.map(order => order.id === id ? { ...order, ...patch } : order), setOrders);
+    persist("musafir-ledger", ledger.map(record => record.id === `${id}-sale` ? { ...record, amount: total } : record), setLedger);
+  };
   const updatePayment = (id: string, status: PaymentStatus) => {
     const next = orders.map(order => order.id === id ? { ...order, payment: status } : order);
     persist("musafir-orders", next, setOrders);
@@ -521,7 +595,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value: AppContextValue = {
     locale, setLocale, t, user, login, resetPassword, previewAdmin, setDemoAdminCredentials, logout, dishes, wishes, orders, ledger, cart, tab, setTab, siteSettings, updateSiteSettings, applyFeeToAllDishes, addProduct, deleteDish,
-    addToCart, removeFromCart, setCartQuantity, placeOrder, updateOrderStatus, updateDeliveryStatus, updateCookOrderStatus, sellerApplicants, requestSeller, markSellerContacted, approveSeller,
+    addToCart, removeFromCart, setCartQuantity, placeOrder, createPhoneOrder, applyOrderDiscount, updateOrderStatus, updateDeliveryStatus, updateCookOrderStatus, sellerApplicants, requestSeller, markSellerContacted, approveSeller,
     addWish, acceptWish, addDish, updateDishAvailability, updateDishPricing, updatePayment, addExpense,
     messages, sendMessage, demo: !isFirebaseConfigured, notifications,
   };

@@ -14,3 +14,17 @@ export function cartTotalCents(cart: CartLine[]): number {
 export function cartFeeCents(cart: CartLine[]): number {
   return cart.reduce((sum, line) => sum + cents(line.dish.fee) * line.quantity, 0);
 }
+
+export function calculateDiscountCents(
+  subtotalCents: number,
+  discountType?: "percent" | "fixed",
+  discountValue?: number,
+): number {
+  if (!discountType || !Number.isFinite(discountValue) || !discountValue || discountValue <= 0 || subtotalCents <= 0) {
+    return 0;
+  }
+  const raw = discountType === "percent"
+    ? Math.round(subtotalCents * Math.min(discountValue, 100) / 100)
+    : cents(discountValue);
+  return Math.min(Math.max(raw, 0), subtotalCents);
+}

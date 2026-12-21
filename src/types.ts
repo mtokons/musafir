@@ -77,12 +77,18 @@ export interface CommunityOrder {
   buyerId: string;
   buyerName: string;
   buyerPhone: string;
+  buyerAddress?: string;
   items: CartLine[];
+  subtotal?: number;
+  discountType?: "percent" | "fixed";
+  discountValue?: number;
+  discountAmount?: number;
   total: number;
   feeTotal: number;
   fulfilment: "pickup" | "delivery";
   requestedFor?: string;
   deliveryStatus?: DeliveryStatus;
+  source?: "web" | "phone";
   note: string;
   status: string;
   sellerStatuses?: Record<string, CookOrderStatus>;
