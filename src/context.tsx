@@ -56,6 +56,7 @@ interface AppContextValue {
   applyFeeToAllDishes: () => Promise<number>; addProduct: (dish: Dish) => Promise<void>; deleteDish: (id: string) => Promise<void>;
   removeFromCart: (index: number) => void; setCartQuantity: (index: number, quantity: number) => void; placeOrder: (fulfilment: CommunityOrder["fulfilment"], note: string, requestedFor?: string) => Promise<CommunityOrder>;
   createPhoneOrder: (input: PhoneOrderInput) => Promise<CommunityOrder>;
+  updateOrder: (id: string, patch: Partial<Pick<CommunityOrder, "buyerName" | "buyerPhone" | "buyerAddress" | "fulfilment" | "requestedFor" | "note" | "items" | "discountType" | "discountValue" | "status" | "payment">>) => Promise<void>;
   applyOrderDiscount: (id: string, discountType: "percent" | "fixed", discountValue: number) => Promise<void>;
   updateOrderStatus: (id: string, status: string) => void;
   updateDeliveryStatus: (id: string, status: DeliveryStatus) => Promise<void>;
@@ -553,6 +554,57 @@ export function AppProvider({ children }: { children: ReactNode }) {
     persist("musafir-ledger", nextLedger, setLedger);
     return order;
   };
+  const updateOrder = async (
+    id: string,
+    patch: Partial<Pick<CommunityOrder, "buyerName" | "buyerPhone" | "buyerAddress" | "fulfilment" | "requestedFor" | "note" | "items" | "discountType" | "discountValue" | "status" | "payment">>,
+  ) => {
+    if (!user || user.role !== "admin") throw new Error("Administrator access required.");
+    const target = orders.find(order => order.id === id);
+    if (!target) throw new Error("Order not found.");
+    const items = patch.items ?? target.items;
+    if (!items.length) throw new Error("Order must keep at least one item.");
+    const subtotalCents = cartTotalCents(items);
+    const feeCents = items.reduce((sum, line) => sum + Math.round(line.dish.fee * 100) * line.quantity, 0);
+    const discountType = patch.discountType ?? target.discountType;
+    const discountValue = patch.discountValue ?? target.discountValue ?? 0;
+    const discountCents = calculateDiscountCents(subtotalCents, discountType, discountValue);
+    const total = Math.max(0, subtotalCents - discountCents) / 100;
+    const updated: CommunityOrder = {
+      ...target,
+      ...patch,
+      items,
+      subtotal: subtotalCents / 100,
+      discountType,
+      discountValue: Math.max(0, discountValue),
+      discountAmount: discountCents / 100,
+      feeTotal: feeCents / 100,
+      total,
+    };
+    const firestorePatch = {
+      buyerName: updated.buyerName,
+      buyerPhone: updated.buyerPhone,
+      ...(updated.buyerAddress !== undefined ? { buyerAddress: updated.buyerAddress } : {}),
+      fulfilment: updated.fulfilment,
+      ...(updated.requestedFor !== undefined ? { requestedFor: updated.requestedFor } : {}),
+      note: updated.note,
+      items: updated.items,
+      subtotal: updated.subtotal,
+      ...(updated.discountType ? { discountType: updated.discountType } : {}),
+      discountValue: updated.discountValue,
+      discountAmount: updated.discountAmount,
+      feeTotal: updated.feeTotal,
+      total: updated.total,
+      status: updated.status,
+      payment: updated.payment,
+    };
+    if (db && isFirebaseConfigured) await updateDoc(doc(db, "orders", id), firestorePatch);
+    persist("musafir-orders", orders.map(order => order.id === id ? updated : order), setOrders);
+    persist("musafir-ledger", ledger.map(record => {
+      if (record.id === `${id}-sale`) return { ...record, amount: updated.total, payment: updated.payment };
+      if (record.id === `${id}-fee`) return { ...record, amount: updated.feeTotal, payment: updated.payment };
+      return record;
+    }), setLedger);
+  };
   const applyOrderDiscount = async (id: string, discountType: "percent" | "fixed", discountValue: number) => {
     if (!user || user.role !== "admin") throw new Error("Administrator access required.");
     const target = orders.find(order => order.id === id);
@@ -595,7 +647,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value: AppContextValue = {
     locale, setLocale, t, user, login, resetPassword, previewAdmin, setDemoAdminCredentials, logout, dishes, wishes, orders, ledger, cart, tab, setTab, siteSettings, updateSiteSettings, applyFeeToAllDishes, addProduct, deleteDish,
-    addToCart, removeFromCart, setCartQuantity, placeOrder, createPhoneOrder, applyOrderDiscount, updateOrderStatus, updateDeliveryStatus, updateCookOrderStatus, sellerApplicants, requestSeller, markSellerContacted, approveSeller,
+    addToCart, removeFromCart, setCartQuantity, placeOrder, createPhoneOrder, updateOrder, applyOrderDiscount, updateOrderStatus, updateDeliveryStatus, updateCookOrderStatus, sellerApplicants, requestSeller, markSellerContacted, approveSeller,
     addWish, acceptWish, addDish, updateDishAvailability, updateDishPricing, updatePayment, addExpense,
     messages, sendMessage, demo: !isFirebaseConfigured, notifications,
   };
