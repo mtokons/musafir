@@ -16,6 +16,7 @@ import { CustomMenuPage } from "../components/CustomMenuPage";
 import { AppearanceSettings, OrderPriceFlag, PlatformFeeSettings, ProductManager, SalesMonitor } from "../components/AdminTools";
 import { PhoneOrderPanel } from "../components/PhoneOrderPanel";
 import { OrderDocumentsModal } from "../components/OrderDocuments";
+import { ShoppingListPanel } from "../components/ShoppingListPanel";
 import { MenuBook } from "../components/MenuBook";
 import { DishDetailModal } from "../components/DishDetailModal";
 import { PromoTicker, SpecialSpotlight } from "../components/SpecialSpotlight";
@@ -436,6 +437,7 @@ function AdminPage({ onLogin, notify }: { onLogin: () => void; notify: (message:
     <div className="metric-grid"><Metric label={locale === "bn" ? "সম্পন্ন বিক্রি" : "Abgeschlossene Verkäufe"} value={euro(sales)} /><Metric label={locale === "bn" ? "সার্ভিস চার্জ" : "Servicegebühren"} value={euro(fees)} /><Metric label={locale === "bn" ? "কমিউনিটি খরচ" : "Community-Ausgaben"} value={euro(costs)} /><Metric label="P&L" value={euro(fees - costs)} /></div>
     {!isFirebaseConfigured && <DemoAdminCredentials />}
     <PhoneOrderPanel onCreated={order => { setDocOrder(order); notify(locale === "bn" ? `ফোন অর্ডার ${order.code} সংরক্ষিত হয়েছে।` : `Telefonbestellung ${order.code} gespeichert.`); }} />
+    <ShoppingListPanel notify={notify} />
     <div className="admin-tools-grid"><PlatformFeeSettings /><AppearanceSettings /></div>
     <ProductManager />
     <SalesMonitor />
