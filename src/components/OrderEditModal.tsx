@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { Minus, Plus, Save, Trash2, X } from "lucide-react";
 import { useApp } from "../context";
 import { calculateDiscountCents, cartTotalCents, unitPriceCents } from "../lib/pricing";
+import { ADDITIONAL_ORDER_ITEMS } from "../lib/additional-items";
 import type { CartLine, CommunityOrder, Dish, PaymentStatus } from "../types";
 
 const euro = (value: number) => `€${value.toFixed(2)}`;
@@ -51,9 +52,7 @@ export function OrderEditModal({
     );
   }
 
-  function addMenuDish() {
-    const dish = dishes.find(d => d.id === selectedDishId);
-    if (!dish) return;
+  function addDishObject(dish: Dish) {
     setItems(current => {
       const idx = current.findIndex(line => line.dish.id === dish.id);
       if (idx >= 0) {
@@ -66,6 +65,12 @@ export function OrderEditModal({
         { dish, addons: [], quantity: 1, ...(dish.variants?.[0] ? { variant: dish.variants[0] } : {}) },
       ];
     });
+  }
+
+  function addMenuDish() {
+    const dish = dishes.find(d => d.id === selectedDishId);
+    if (!dish) return;
+    addDishObject(dish);
   }
 
   function addCustomItem() {
@@ -237,6 +242,26 @@ export function OrderEditModal({
             <button type="button" className="button admin-secondary" onClick={addMenuDish}>
               <Plus size={14} />{bn ? "যোগ" : "Dazu"}
             </button>
+          </div>
+
+          {/* Quick-Add Additional Category Items */}
+          <div style={{ border: "1px solid #e7e5e4", borderRadius: 12, padding: 10, background: "#faf8f5" }}>
+            <small style={{ display: "block", fontWeight: 600, color: "#14532d", marginBottom: 6 }}>
+              {bn ? "অতিরিক্ত ক্যাটাগরি (ক্লিক করে যোগ করুন)" : "Zusätzliche Artikel (Klicken zum Hinzufügen)"}
+            </small>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {ADDITIONAL_ORDER_ITEMS.map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="button admin-secondary"
+                  onClick={() => addDishObject(item)}
+                  style={{ fontSize: "0.78rem", padding: "5px 10px" }}
+                >
+                  <Plus size={12} /> {item.title[locale]} · {euro(item.basePrice)}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div style={{ display: "grid", gap: 8, gridTemplateColumns: "1fr 110px auto", alignItems: "end" }}>

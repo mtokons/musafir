@@ -89,6 +89,23 @@ export function buildShoppingList(orders: CommunityOrder[]): ShoppingSummary {
         });
       }
 
+      // Exact handling for "additional-*" items (do not inflate general packing counts)
+      if (line.dish.id.startsWith("additional-")) {
+        if (line.dish.id === "additional-ruti") {
+          addItem(ingMap, "ing-ruti", "ingredient", "রুটি (Ruti)", "Ruti / Fladenbrot", qty, "টি", "Stk.");
+        } else if (line.dish.id === "additional-salad") {
+          addItem(ingMap, "ing-salad-50g", "ingredient", "সালাদ (~৫০ গ্রাম প্যাক)", "Salat (ca. 50 g)", qty, "প্যাক", "Port.");
+          addItem(packMap, "pack-cup", "packing", "ছোট সালাদ/সস কাপ (ঢাকনাসহ)", "Kleine Salat-/Saucenbecher", qty, "টি", "Stk.");
+        } else if (line.dish.id === "additional-glass-paper") {
+          addItem(packMap, "pack-glass-paper", "packing", "ওয়ান-টাইম গ্লাস পেপার", "Einweg-Papierbecher", qty, "টি", "Stk.");
+        } else if (line.dish.id === "additional-glass") {
+          addItem(packMap, "pack-glass", "packing", "ওয়ান-টাইম গ্লাস", "Einwegbecher", qty, "টি", "Stk.");
+        } else if (line.dish.id === "additional-returnable-container") {
+          addItem(packMap, "pack-returnable", "packing", "রিটার্নেবল ফুড কনটেইনার (ফেরতযোগ্য)", "Mehrweg-Essensbehälter (Rückgabe)", qty, "টি", "Stk.");
+        }
+        continue;
+      }
+
       // How many servings/people this line roughly covers
       const servings = isKg ? qty * 4 : qty;
       totalPortions += servings;

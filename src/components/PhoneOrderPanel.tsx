@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { Minus, PhoneCall, Plus, Trash2 } from "lucide-react";
 import { useApp } from "../context";
 import { calculateDiscountCents, cartTotalCents, unitPriceCents } from "../lib/pricing";
+import { ADDITIONAL_ORDER_ITEMS } from "../lib/additional-items";
 import type { CartLine, CommunityOrder, Dish } from "../types";
 
 const euro = (value: number) => `€${value.toFixed(2)}`;
@@ -33,16 +34,20 @@ export function PhoneOrderPanel({ onCreated }: { onCreated: (order: CommunityOrd
   const discountCents = calculateDiscountCents(subtotalCents, discountType, discountNum);
   const totalCents = Math.max(0, subtotalCents - discountCents);
 
-  function addExistingDish() {
-    const dish = dishes.find(d => d.id === selectedDishId);
-    if (!dish) return;
+  function addDishObject(dish: Dish, quantity = 1) {
     setItems(current => {
       const idx = current.findIndex(line => line.dish.id === dish.id);
       if (idx >= 0) {
-        return current.map((line, i) => i === idx ? { ...line, quantity: Math.min(99, line.quantity + selectedQty) } : line);
+        return current.map((line, i) => i === idx ? { ...line, quantity: Math.min(99, line.quantity + quantity) } : line);
       }
-      return [...current, { dish, addons: [], quantity: selectedQty, ...(dish.variants?.[0] ? { variant: dish.variants[0] } : {}) }];
+      return [...current, { dish, addons: [], quantity, ...(dish.variants?.[0] ? { variant: dish.variants[0] } : {}) }];
     });
+  }
+
+  function addExistingDish() {
+    const dish = dishes.find(d => d.id === selectedDishId);
+    if (!dish) return;
+    addDishObject(dish, selectedQty);
     setSelectedQty(1);
   }
 
@@ -168,6 +173,26 @@ export function PhoneOrderPanel({ onCreated }: { onCreated: (order: CommunityOrd
           <button type="button" className="button button-dark" onClick={addExistingDish}>
             <Plus size={15} />{bn ? "যোগ" : "Dazu"}
           </button>
+        </div>
+
+        {/* Quick-Add Additional Category Items */}
+        <div style={{ border: "1px solid #e7e5e4", borderRadius: 12, padding: 10, background: "#faf8f5" }}>
+          <small style={{ display: "block", fontWeight: 600, color: "#14532d", marginBottom: 6 }}>
+            {bn ? "অতিরিক্ত ক্যাটাগরি (ক্লিক করে যোগ করুন)" : "Zusätzliche Artikel (Klicken zum Hinzufügen)"}
+          </small>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            {ADDITIONAL_ORDER_ITEMS.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                className="button admin-secondary"
+                onClick={() => addDishObject(item, 1)}
+                style={{ fontSize: "0.78rem", padding: "5px 10px" }}
+              >
+                <Plus size={12} /> {item.title[locale]} · {euro(item.basePrice)}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Add custom menu item */}
