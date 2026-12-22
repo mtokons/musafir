@@ -17,6 +17,7 @@ import { AppearanceSettings, OrderPriceFlag, PlatformFeeSettings, ProductManager
 import { PhoneOrderPanel } from "../components/PhoneOrderPanel";
 import { OrderDocumentsModal } from "../components/OrderDocuments";
 import { ShoppingListPanel } from "../components/ShoppingListPanel";
+import { DayWiseSummaryPanel } from "../components/DayWiseSummaryPanel";
 import { MenuBook } from "../components/MenuBook";
 import { DishDetailModal } from "../components/DishDetailModal";
 import { PromoTicker, SpecialSpotlight } from "../components/SpecialSpotlight";
@@ -438,6 +439,7 @@ function AdminPage({ onLogin, notify }: { onLogin: () => void; notify: (message:
     {!isFirebaseConfigured && <DemoAdminCredentials />}
     <PhoneOrderPanel onCreated={order => { setDocOrder(order); notify(locale === "bn" ? `ফোন অর্ডার ${order.code} সংরক্ষিত হয়েছে।` : `Telefonbestellung ${order.code} gespeichert.`); }} />
     <ShoppingListPanel notify={notify} />
+    <DayWiseSummaryPanel notify={notify} />
     <div className="admin-tools-grid"><PlatformFeeSettings /><AppearanceSettings /></div>
     <ProductManager />
     <SalesMonitor />

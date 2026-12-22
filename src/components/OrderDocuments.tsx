@@ -22,7 +22,15 @@ export function OrderDocumentsModal({
   const [view, setView] = useState<"delivery" | "invoice">("invoice");
   const [discountType, setDiscountType] = useState<"percent" | "fixed">(liveOrder.discountType ?? "percent");
   const [discountValue, setDiscountValue] = useState(String(liveOrder.discountValue ?? 0));
+  const [whatsappNumber, setWhatsappNumber] = useState(() =>
+    typeof window !== "undefined" ? (localStorage.getItem("musafir-club-whatsapp") || "+4916096887026") : "+4916096887026"
+  );
   const [saving, setSaving] = useState(false);
+
+  const updateWhatsapp = (value: string) => {
+    setWhatsappNumber(value);
+    if (typeof window !== "undefined") localStorage.setItem("musafir-club-whatsapp", value);
+  };
 
   const subtotal = liveOrder.subtotal ?? cartTotalCents(liveOrder.items) / 100;
   const discountAmount = liveOrder.discountAmount ?? Math.max(0, subtotal - liveOrder.total);
@@ -88,14 +96,44 @@ export function OrderDocumentsModal({
           <button type="button" className="button button-dark" disabled={saving} onClick={() => void saveDiscount()}>
             {saving ? "…" : (bn ? "প্রয়োগ করুন" : "Anwenden")}
           </button>
+          <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <b>WhatsApp:</b>
+            <input
+              type="tel"
+              value={whatsappNumber}
+              onChange={e => updateWhatsapp(e.target.value)}
+              placeholder="+49 176 ..."
+              style={{ width: 150 }}
+            />
+          </span>
         </div>
 
         {/* Printable Document */}
         <article className="doc-sheet">
           <header className="doc-header">
-            <div>
-              <h2>{bn ? "মুসাফির ক্যাফে, হামবুর্গ" : "Musafir Cafe, Hamburg"}</h2>
-              <p>{bn ? "কমিউনিটি হালাল ও ঘরের খাবার · musafircafehh@gmail.com" : "Community Halal & Hausmannskost · musafircafehh@gmail.com"}</p>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <img
+                src="/images/musafir-traveler-logo.png"
+                alt="Musafir Cafe Club Logo"
+                style={{ width: 52, height: 52, objectFit: "contain", borderRadius: 10 }}
+              />
+              <div>
+                <h2>{bn ? "মুসাফির ক্যাফে, হামবুর্গ" : "Musafir Cafe, Hamburg"}</h2>
+                <p>{bn ? "কমিউনিটি হালাল ও ঘরের খাবার · musafircafehh@gmail.com" : "Community Halal & Hausmannskost · musafircafehh@gmail.com"}</p>
+                {whatsappNumber.trim() && (
+                  <p style={{ fontWeight: 600, color: "#14532d" }}>
+                    WhatsApp:{" "}
+                    <a
+                      href={`https://wa.me/${whatsappNumber.replace(/[^0-9]/g, "")}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ color: "inherit", textDecoration: "none" }}
+                    >
+                      {whatsappNumber.trim()}
+                    </a>
+                  </p>
+                )}
+              </div>
             </div>
             <div style={{ textAlign: "right" }}>
               <strong style={{ fontSize: "1.05rem" }}>
