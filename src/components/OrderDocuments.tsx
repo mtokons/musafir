@@ -33,6 +33,7 @@ export function OrderDocumentsModal({
   };
 
   const subtotal = liveOrder.subtotal ?? cartTotalCents(liveOrder.items) / 100;
+  const packageDiscount = liveOrder.packageDiscountAmount ?? 0;
   const discountAmount = liveOrder.discountAmount ?? Math.max(0, subtotal - liveOrder.total);
   const totalQty = liveOrder.items.reduce((sum, line) => sum + line.quantity, 0);
 
@@ -167,6 +168,7 @@ export function OrderDocumentsModal({
               <tr>
                 <th>#</th>
                 <th>{bn ? "খাবারের নাম" : "Gericht"}</th>
+                <th style={{ textAlign: "center" }}>{bn ? "ডেলিভারির তারিখ" : "Lieferdatum"}</th>
                 <th style={{ textAlign: "center" }}>{bn ? "পরিমাণ (Qty)" : "Menge"}</th>
                 {view === "invoice" && <th style={{ textAlign: "right" }}>{bn ? "একক দাম" : "Einzelpreis"}</th>}
                 {view === "invoice" && <th style={{ textAlign: "right" }}>{bn ? "মোট" : "Gesamt"}</th>}
@@ -175,21 +177,37 @@ export function OrderDocumentsModal({
             <tbody>
               {liveOrder.items.map((line, index) => {
                 const unit = unitPriceCents(line) / 100;
+                const rowDate = line.deliveryDate || (liveOrder.requestedFor || liveOrder.date).slice(0, 10);
                 return (
-                  <tr key={`${line.dish.id}-${index}`}>
+                  <tr key={`${line.rowId ?? line.dish.id}-${index}`} style={line.isComplimentary ? { background: "#f0fdf4" } : undefined}>
                     <td>{index + 1}</td>
                     <td>
                       <b>{line.dish.title[locale]}</b>
+                      {line.isComplimentary && (
+                        <small style={{ display: "inline-block", marginLeft: 6, color: "#166534", fontWeight: 700 }}>
+                          ({bn ? "ফ্রি প্যাকেজ" : "Gratis-Paket"})
+                        </small>
+                      )}
                       {line.variant && <small style={{ display: "block" }}>{line.variant.name[locale]}</small>}
                       {line.addons.length > 0 && (
                         <small style={{ display: "block" }}>
                           + {line.addons.map(a => a.name[locale]).join(", ")}
                         </small>
                       )}
+                      {line.paidQuantity !== undefined && (
+                        <small style={{ display: "block", color: "#92400e" }}>
+                          {bn ? `পেইড: ${line.paidQuantity} · বাকি: ${Math.max(0, line.quantity - line.paidQuantity)}` : `Bezahlt: ${line.paidQuantity} · Offen: ${Math.max(0, line.quantity - line.paidQuantity)}`}
+                        </small>
+                      )}
                     </td>
+                    <td style={{ textAlign: "center", whiteSpace: "nowrap", fontWeight: 600 }}>{rowDate}</td>
                     <td style={{ textAlign: "center", fontWeight: 700, fontSize: "1rem" }}>{line.quantity}</td>
                     {view === "invoice" && <td style={{ textAlign: "right" }}>{euro(unit)}</td>}
-                    {view === "invoice" && <td style={{ textAlign: "right", fontWeight: 600 }}>{euro(unit * line.quantity)}</td>}
+                    {view === "invoice" && (
+                      <td style={{ textAlign: "right", fontWeight: 600, textDecoration: line.isComplimentary ? "line-through" : "none", color: line.isComplimentary ? "#166534" : undefined }}>
+                        {euro(unit * line.quantity)}
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -205,6 +223,12 @@ export function OrderDocumentsModal({
           {view === "invoice" && (
             <div className="doc-totals">
               <div><span>{bn ? "সাবটোটাল" : "Zwischensumme"}</span><b>{euro(subtotal)}</b></div>
+              {packageDiscount > 0 && (
+                <div style={{ color: "#166534" }}>
+                  <span>{bn ? "প্যাকেজ ডিসকাউন্ট (ফ্রি আইটেম)" : "Paket-Rabatt (inklusive)"}</span>
+                  <b>−{euro(packageDiscount)}</b>
+                </div>
+              )}
               {discountAmount > 0 && (
                 <div style={{ color: "#166534" }}>
                   <span>
