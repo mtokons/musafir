@@ -34,6 +34,24 @@ export function DayWiseCustomerDelivery({
   const [selectedDate, setSelectedDate] = useState<string>("all");
   const [includeCompleted, setIncludeCompleted] = useState(false);
   const [packed, setPacked] = useState<Record<string, boolean>>({});
+  const [dayNotes, setDayNotes] = useState<Record<string, string>>(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      return JSON.parse(localStorage.getItem("musafir-day-delivery-notes") || "{}") as Record<string, string>;
+    } catch {
+      return {};
+    }
+  });
+
+  const updateDayNote = (dateKey: string, value: string) => {
+    setDayNotes(prev => {
+      const next = { ...prev, [dateKey]: value };
+      if (typeof window !== "undefined") {
+        localStorage.setItem("musafir-day-delivery-notes", JSON.stringify(next));
+      }
+      return next;
+    });
+  };
 
   // Group non-cancelled orders by deliveryDate -> customer
   const dayBuckets = useMemo(() => {
@@ -157,7 +175,7 @@ export function DayWiseCustomerDelivery({
       {visibleDays.length === 0 ? (
         <p className="ac-card-sub">{bn ? "এই মুহূর্তে ডেলিভারির মতো কোনো অর্ডার নেই।" : "No customer deliveries found."}</p>
       ) : (
-        <div style={{ display: "grid", gap: 20 }}>
+        <div className="cd-days-wrap" style={{ display: "grid", gap: 20 }}>
           {visibleDays.map(day => {
             const totalOrders = new Set(day.customers.flatMap(c => c.orderCodes)).size;
             const totalQty = day.customers.reduce((s, c) => s + c.totalQty, 0);
@@ -190,7 +208,7 @@ export function DayWiseCustomerDelivery({
                   </div>
                 </div>
 
-                <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))" }}>
+                <div className="cd-day-grid" style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))" }}>
                   {day.customers.map(cust => (
                     <article key={`${day.dateKey}-${cust.customerKey}`} className="ac-order-item cd-customer-card">
                       <div className="ac-order-head">
@@ -273,6 +291,24 @@ export function DayWiseCustomerDelivery({
                       )}
                     </article>
                   ))}
+                </div>
+                <div className="cd-day-note" style={{ marginTop: 10, padding: "8px 12px", borderRadius: 10, background: "rgba(245,158,11,0.12)", border: "1px solid rgba(245,158,11,0.35)" }}>
+                  <small style={{ display: "block", fontWeight: 700, color: "#fcd34d", marginBottom: 4 }}>
+                    📝 {bn ? `এই দিনের ডেলিভারি নোট (${day.dateKey}):` : `Liefernotiz für ${day.dateKey}:`}
+                  </small>
+                  <textarea
+                    className="no-print"
+                    rows={2}
+                    value={dayNotes[day.dateKey] ?? ""}
+                    onChange={e => updateDayNote(day.dateKey, e.target.value)}
+                    placeholder={bn ? "এই দিনের জন্য যেকোনো নোট লিখুন (যেমন: রাইডার, সময়, বিশেষ প্যাকিং নির্দেশনা)…" : "Notiz für diesen Tag hinzufügen (z. B. Fahrer, Zeit, Hinweise)…"}
+                    style={{ width: "100%", borderRadius: 8, border: "1px solid rgba(255,255,255,0.2)", background: "#151933", color: "#fff", padding: "6px 10px", fontSize: "0.82rem" }}
+                  />
+                  {dayNotes[day.dateKey]?.trim() && (
+                    <p className="cd-day-note-print" style={{ margin: 0, fontSize: "0.84rem", whiteSpace: "pre-wrap" }}>
+                      {dayNotes[day.dateKey]}
+                    </p>
+                  )}
                 </div>
               </div>
             );
