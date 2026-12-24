@@ -259,7 +259,7 @@ export function OrderDocumentsModal({
           </table>
 
           {hasBundleSummary && (
-            <div style={{ marginTop: 14, padding: 12, borderRadius: 10, background: "#f0fdf4", border: "1px solid #bbf7d0", fontSize: "0.86rem" }}>
+            <div className="doc-bundle-summary" style={{ marginTop: 14, padding: 12, borderRadius: 10, background: "#f0fdf4", border: "1px solid #bbf7d0", fontSize: "0.86rem" }}>
               <b style={{ display: "block", color: "#14532d", marginBottom: 6 }}>
                 {bn ? "মোট ডেলিভারি সারাংশ (প্যাকেজে ফ্রি + অতিরিক্ত অর্ডার):" : "Gesamtlieferung (Inklusive + Zusätzlich bestellt):"}
               </b>
