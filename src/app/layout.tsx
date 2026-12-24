@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./experience.css";
+import "./admin-center.css";
 import { AppProvider } from "../context";
 
 export const metadata: Metadata = {

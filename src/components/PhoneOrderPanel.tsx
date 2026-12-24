@@ -3,8 +3,9 @@
 import { useState, type FormEvent } from "react";
 import { Minus, PhoneCall, Plus, Trash2 } from "lucide-react";
 import { useApp } from "../context";
-import { calculateDiscountCents, cartTotalCents, unitPriceCents } from "../lib/pricing";
+import { calculateDiscountCents, unitPriceCents } from "../lib/pricing";
 import { ADDITIONAL_ORDER_ITEMS } from "../lib/additional-items";
+import { buildComplimentaryLines, complimentaryDiscountCents, isBhunaPackageDish, payableSubtotalCents } from "../lib/package-bundles";
 import type { CartLine, CommunityOrder, Dish } from "../types";
 
 const euro = (value: number) => `€${value.toFixed(2)}`;
@@ -20,6 +21,7 @@ export function PhoneOrderPanel({ onCreated }: { onCreated: (order: CommunityOrd
   const [note, setNote] = useState("");
   const [selectedDishId, setSelectedDishId] = useState(dishes[0]?.id ?? "");
   const [selectedQty, setSelectedQty] = useState(1);
+  const [selectedRowDate, setSelectedRowDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [customName, setCustomName] = useState("");
   const [customPrice, setCustomPrice] = useState("");
   const [customQty, setCustomQty] = useState(1);
@@ -29,25 +31,31 @@ export function PhoneOrderPanel({ onCreated }: { onCreated: (order: CommunityOrd
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const subtotalCents = cartTotalCents(items);
+  const subtotalCents = payableSubtotalCents(items);
+  const packageDiscountCents = complimentaryDiscountCents(items);
   const discountNum = Number(discountValue) || 0;
   const discountCents = calculateDiscountCents(subtotalCents, discountType, discountNum);
   const totalCents = Math.max(0, subtotalCents - discountCents);
 
-  function addDishObject(dish: Dish, quantity = 1) {
-    setItems(current => {
-      const idx = current.findIndex(line => line.dish.id === dish.id);
-      if (idx >= 0) {
-        return current.map((line, i) => i === idx ? { ...line, quantity: Math.min(99, line.quantity + quantity) } : line);
-      }
-      return [...current, { dish, addons: [], quantity, ...(dish.variants?.[0] ? { variant: dish.variants[0] } : {}) }];
-    });
+  function addDishObject(dish: Dish, quantity = 1, rowDate?: string) {
+    const minQty = isBhunaPackageDish(dish) ? Math.max(2, quantity) : quantity;
+    const rowId = `row-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const mainLine: CartLine = {
+      rowId,
+      dish,
+      addons: [],
+      quantity: minQty,
+      deliveryDate: rowDate || selectedRowDate || undefined,
+      ...(dish.variants?.[0] ? { variant: dish.variants[0] } : {}),
+    };
+    const compLines = buildComplimentaryLines(mainLine);
+    setItems(current => [...current, mainLine, ...compLines]);
   }
 
   function addExistingDish() {
     const dish = dishes.find(d => d.id === selectedDishId);
     if (!dish) return;
-    addDishObject(dish, selectedQty);
+    addDishObject(dish, selectedQty, selectedRowDate);
     setSelectedQty(1);
   }
 
@@ -156,9 +164,9 @@ export function PhoneOrderPanel({ onCreated }: { onCreated: (order: CommunityOrd
           </label>
         </div>
 
-        {/* Add from existing menu */}
-        <div style={{ display: "grid", gap: 8, gridTemplateColumns: "1fr 80px auto", alignItems: "end", marginTop: 8 }}>
-          <label>{bn ? "মেনু থেকে খাবার যোগ করুন" : "Aus Speisekarte hinzufügen"}
+        {/* Add from existing menu (multi-date row supported) */}
+        <div style={{ display: "grid", gap: 8, gridTemplateColumns: "1fr 140px 80px auto", alignItems: "end", marginTop: 8 }}>
+          <label>{bn ? "মেনু থেকে খাবার যোগ করুন (ভুনায় ফ্রি প্যাকেজ অটো)" : "Aus Speisekarte (Bhuna inkl. Gratis-Paket)"}
             <select value={selectedDishId} onChange={e => setSelectedDishId(e.target.value)}>
               {dishes.map(dish => (
                 <option key={dish.id} value={dish.id}>
@@ -166,6 +174,9 @@ export function PhoneOrderPanel({ onCreated }: { onCreated: (order: CommunityOrd
                 </option>
               ))}
             </select>
+          </label>
+          <label>{bn ? "ডেলিভারির তারিখ" : "Lieferdatum"}
+            <input type="date" value={selectedRowDate} onChange={e => setSelectedRowDate(e.target.value)} />
           </label>
           <label>{bn ? "পরিমাণ" : "Menge"}
             <input type="number" min={1} max={99} value={selectedQty} onChange={e => setSelectedQty(Math.max(1, Number(e.target.value) || 1))} />
@@ -215,17 +226,26 @@ export function PhoneOrderPanel({ onCreated }: { onCreated: (order: CommunityOrd
         {items.length > 0 && (
           <div style={{ border: "1px solid #e7e5e4", borderRadius: 12, padding: 12, background: "#faf8f5" }}>
             {items.map((line, index) => (
-              <div key={`${line.dish.id}-${index}`} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "6px 0", borderBottom: index < items.length - 1 ? "1px solid #e7e5e4" : "none" }}>
+              <div key={`${line.rowId ?? line.dish.id}-${index}`} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "6px 0", borderBottom: index < items.length - 1 ? "1px solid #e7e5e4" : "none", opacity: line.isComplimentary ? 0.85 : 1 }}>
                 <div style={{ flex: 1 }}>
-                  <b>{line.dish.title[locale]}</b>
-                  <small style={{ display: "block", color: "#57534e" }}>{euro(unitPriceCents(line) / 100)} × {line.quantity}</small>
+                  <b>
+                    {line.dish.title[locale]}
+                    {line.deliveryDate && <small style={{ marginLeft: 6, color: "#14532d", fontWeight: 600 }}>[{line.deliveryDate}]</small>}
+                    {line.isComplimentary && <small style={{ marginLeft: 6, color: "#166534", fontWeight: 700 }}>{bn ? "· ফ্রি প্যাকেজ" : "· Gratis-Paket"}</small>}
+                  </b>
+                  <small style={{ display: "block", color: "#57534e" }}>
+                    {euro(unitPriceCents(line) / 100)} × {line.quantity}
+                    {line.isComplimentary ? (bn ? " (১০০% প্যাকেজ ডিসকাউন্ট)" : " (100 % Paket-Rabatt)") : ""}
+                  </small>
                 </div>
                 <div className="quantity-controls">
                   <button type="button" onClick={() => updateQty(index, -1)} aria-label="Decrease quantity"><Minus size={13} /></button>
                   <span>{line.quantity}</span>
                   <button type="button" onClick={() => updateQty(index, 1)} aria-label="Increase quantity"><Plus size={13} /></button>
                 </div>
-                <strong>{euro(unitPriceCents(line) * line.quantity / 100)}</strong>
+                <strong style={{ textDecoration: line.isComplimentary ? "line-through" : "none", color: line.isComplimentary ? "#166534" : undefined }}>
+                  {euro(unitPriceCents(line) * line.quantity / 100)}
+                </strong>
                 <button type="button" className="icon-danger" onClick={() => setItems(current => current.filter((_, i) => i !== index))} aria-label="Remove item">
                   <Trash2 size={14} />
                 </button>
@@ -253,6 +273,7 @@ export function PhoneOrderPanel({ onCreated }: { onCreated: (order: CommunityOrd
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12, paddingTop: 6 }}>
           <div style={{ fontSize: "0.9rem" }}>
             <span>{bn ? "সাবটোটাল" : "Zwischensumme"}: <b>{euro(subtotalCents / 100)}</b></span>
+            {packageDiscountCents > 0 && <span style={{ marginLeft: 12, color: "#166534" }}>{bn ? "প্যাকেজ ছাড়" : "Paket-Rabatt"}: <b>−{euro(packageDiscountCents / 100)}</b></span>}
             {discountCents > 0 && <span style={{ marginLeft: 12, color: "#166534" }}>{bn ? "ডিসকাউন্ট" : "Rabatt"}: <b>−{euro(discountCents / 100)}</b></span>}
             <span style={{ marginLeft: 12, fontSize: "1.05rem" }}>{bn ? "মোট" : "Gesamt"}: <b>{euro(totalCents / 100)}</b></span>
           </div>

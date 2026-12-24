@@ -52,10 +52,17 @@ export interface Dish {
 }
 
 export interface CartLine {
+  rowId?: string;
   dish: Dish;
   addons: Addon[];
   quantity: number;
   variant?: DishVariant;
+  deliveryDate?: string; // YYYY-MM-DD for multi-date split orders
+  paidQuantity?: number; // Split payment tracking (e.g. 70 paid of 140)
+  delivered?: boolean;
+  isComplimentary?: boolean; // Included free in package (shown with regular price + 100% discount)
+  parentDishId?: string;
+  note?: string;
 }
 
 export interface CommunityUser {
@@ -71,6 +78,16 @@ export interface CommunityUser {
   sellerContacted?: boolean;
 }
 
+export interface AdminAlert {
+  id: string;
+  orderId: string;
+  orderCode: string;
+  target: "cook" | "client";
+  recipientLabel: string;
+  message: string;
+  createdAt: string;
+}
+
 export interface CommunityOrder {
   id: string;
   code: string;
@@ -83,12 +100,17 @@ export interface CommunityOrder {
   discountType?: "percent" | "fixed";
   discountValue?: number;
   discountAmount?: number;
+  packageDiscountAmount?: number; // Discount for complimentary bundle items
   total: number;
   feeTotal: number;
   fulfilment: "pickup" | "delivery";
   requestedFor?: string;
   deliveryStatus?: DeliveryStatus;
   source?: "web" | "phone";
+  assignedCookId?: string;
+  assignedCookAlias?: string;
+  cookNotifiedAt?: string;
+  checklist?: Record<string, boolean>;
   note: string;
   status: string;
   sellerStatuses?: Record<string, CookOrderStatus>;

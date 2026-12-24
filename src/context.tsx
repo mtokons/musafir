@@ -23,8 +23,9 @@ import { platformFeeFor } from "./lib/platform-fee";
 import bnDictionary from "./locales/bn.json";
 import deDictionary from "./locales/de.json";
 import type {
-  CartLine, CommunityOrder, CommunityUser, CookOrderStatus, DeliveryStatus, Dish, DishAvailability, LedgerRecord, Locale, PaymentStatus, Role, Tab, Wish,
+  AdminAlert, CartLine, CommunityOrder, CommunityUser, CookOrderStatus, DeliveryStatus, Dish, DishAvailability, LedgerRecord, Locale, PaymentStatus, Role, Tab, Wish,
 } from "./types";
+import { complimentaryDiscountCents, payableSubtotalCents } from "./lib/package-bundles";
 
 type TranslationKey = keyof typeof bnDictionary;
 const dictionary: Record<Locale, Record<TranslationKey, string>> = {
@@ -56,7 +57,13 @@ interface AppContextValue {
   applyFeeToAllDishes: () => Promise<number>; addProduct: (dish: Dish) => Promise<void>; deleteDish: (id: string) => Promise<void>;
   removeFromCart: (index: number) => void; setCartQuantity: (index: number, quantity: number) => void; placeOrder: (fulfilment: CommunityOrder["fulfilment"], note: string, requestedFor?: string) => Promise<CommunityOrder>;
   createPhoneOrder: (input: PhoneOrderInput) => Promise<CommunityOrder>;
-  updateOrder: (id: string, patch: Partial<Pick<CommunityOrder, "buyerName" | "buyerPhone" | "buyerAddress" | "fulfilment" | "requestedFor" | "note" | "items" | "discountType" | "discountValue" | "status" | "payment">>) => Promise<void>;
+  updateOrder: (id: string, patch: Partial<Pick<CommunityOrder, "buyerName" | "buyerPhone" | "buyerAddress" | "fulfilment" | "requestedFor" | "note" | "items" | "discountType" | "discountValue" | "status" | "payment" | "assignedCookId" | "assignedCookAlias" | "checklist">>) => Promise<void>;
+  assignCookToOrder: (orderId: string, cookId: string, cookAlias: string) => Promise<void>;
+  notifyCookForOrder: (orderId: string, message?: string) => Promise<void>;
+  notifyClientForOrder: (orderId: string, message: string) => Promise<void>;
+  toggleOrderLineDelivered: (orderId: string, rowIndex: number) => Promise<void>;
+  toggleOrderChecklistItem: (orderId: string, key: string) => Promise<void>;
+  adminAlerts: AdminAlert[];
   applyOrderDiscount: (id: string, discountType: "percent" | "fixed", discountValue: number) => Promise<void>;
   updateOrderStatus: (id: string, status: string) => void;
   updateDeliveryStatus: (id: string, status: DeliveryStatus) => Promise<void>;
@@ -97,6 +104,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [tab, setTab] = useState<Tab>("menu");
   const [messages, setMessages] = useState<Message[]>([]);
   const [notifications, setNotifications] = useState<string[]>([]);
+  const [adminAlerts, setAdminAlerts] = useState<AdminAlert[]>([]);
   const [sellerApplicants, setSellerApplicants] = useState<CommunityUser[]>([]);
   const [ready, setReady] = useState(false);
   const [configurationError, setConfigurationError] = useState(false);
@@ -125,6 +133,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setLedger(load("musafir-ledger", initialLedger));
       setMessages(load("musafir-messages", []));
       setNotifications(load("musafir-notifications", []));
+      setAdminAlerts(load("musafir-admin-alerts", []));
       setSellerApplicants(load("musafir-seller-applicants", []));
       setSiteSettings(normalizeSiteSettings(load("musafir-site-settings", defaultSiteSettings)));
     }
@@ -515,8 +524,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!user || user.role !== "admin") throw new Error("Administrator access required.");
     if (!input.buyerName.trim() || !input.buyerPhone.trim()) throw new Error("Buyer name and phone number are required.");
     if (!input.items.length) throw new Error("Add at least one item.");
-    const subtotalCents = cartTotalCents(input.items);
-    const feeCents = input.items.reduce((sum, line) => sum + Math.round(line.dish.fee * 100) * line.quantity, 0);
+    const subtotalCents = payableSubtotalCents(input.items);
+    const packageDiscountCents = complimentaryDiscountCents(input.items);
+    const feeCents = input.items.filter(l => !l.isComplimentary).reduce((sum, line) => sum + Math.round(line.dish.fee * 100) * line.quantity, 0);
     const discountCents = calculateDiscountCents(subtotalCents, input.discountType, input.discountValue);
     const totalCents = Math.max(0, subtotalCents - discountCents);
     const id = `phn-${crypto.randomUUID()}`;
@@ -529,6 +539,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ...(input.buyerAddress?.trim() ? { buyerAddress: input.buyerAddress.trim() } : {}),
       items: input.items,
       subtotal: subtotalCents / 100,
+      ...(packageDiscountCents > 0 ? { packageDiscountAmount: packageDiscountCents / 100 } : {}),
       ...(discountCents > 0 && input.discountType ? { discountType: input.discountType, discountValue: input.discountValue ?? 0, discountAmount: discountCents / 100 } : {}),
       total: totalCents / 100,
       feeTotal: feeCents / 100,
@@ -556,15 +567,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
   const updateOrder = async (
     id: string,
-    patch: Partial<Pick<CommunityOrder, "buyerName" | "buyerPhone" | "buyerAddress" | "fulfilment" | "requestedFor" | "note" | "items" | "discountType" | "discountValue" | "status" | "payment">>,
+    patch: Partial<Pick<CommunityOrder, "buyerName" | "buyerPhone" | "buyerAddress" | "fulfilment" | "requestedFor" | "note" | "items" | "discountType" | "discountValue" | "status" | "payment" | "assignedCookId" | "assignedCookAlias" | "checklist">>,
   ) => {
     if (!user || user.role !== "admin") throw new Error("Administrator access required.");
     const target = orders.find(order => order.id === id);
     if (!target) throw new Error("Order not found.");
     const items = patch.items ?? target.items;
     if (!items.length) throw new Error("Order must keep at least one item.");
-    const subtotalCents = cartTotalCents(items);
-    const feeCents = items.reduce((sum, line) => sum + Math.round(line.dish.fee * 100) * line.quantity, 0);
+    const subtotalCents = payableSubtotalCents(items);
+    const packageDiscountCents = complimentaryDiscountCents(items);
+    const feeCents = items.filter(l => !l.isComplimentary).reduce((sum, line) => sum + Math.round(line.dish.fee * 100) * line.quantity, 0);
     const discountType = patch.discountType ?? target.discountType;
     const discountValue = patch.discountValue ?? target.discountValue ?? 0;
     const discountCents = calculateDiscountCents(subtotalCents, discountType, discountValue);
@@ -574,6 +586,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ...patch,
       items,
       subtotal: subtotalCents / 100,
+      packageDiscountAmount: packageDiscountCents / 100,
       discountType,
       discountValue: Math.max(0, discountValue),
       discountAmount: discountCents / 100,
@@ -589,6 +602,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       note: updated.note,
       items: updated.items,
       subtotal: updated.subtotal,
+      packageDiscountAmount: updated.packageDiscountAmount,
       ...(updated.discountType ? { discountType: updated.discountType } : {}),
       discountValue: updated.discountValue,
       discountAmount: updated.discountAmount,
@@ -596,6 +610,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       total: updated.total,
       status: updated.status,
       payment: updated.payment,
+      ...(updated.assignedCookId !== undefined ? { assignedCookId: updated.assignedCookId } : {}),
+      ...(updated.assignedCookAlias !== undefined ? { assignedCookAlias: updated.assignedCookAlias } : {}),
+      ...(updated.checklist !== undefined ? { checklist: updated.checklist } : {}),
     };
     if (db && isFirebaseConfigured) await updateDoc(doc(db, "orders", id), firestorePatch);
     persist("musafir-orders", orders.map(order => order.id === id ? updated : order), setOrders);
@@ -604,6 +621,71 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (record.id === `${id}-fee`) return { ...record, amount: updated.feeTotal, payment: updated.payment };
       return record;
     }), setLedger);
+  };
+  const assignCookToOrder = async (orderId: string, cookId: string, cookAlias: string) => {
+    if (!user || user.role !== "admin") throw new Error("Administrator access required.");
+    const patch = { assignedCookId: cookId, assignedCookAlias: cookAlias };
+    if (db && isFirebaseConfigured) await updateDoc(doc(db, "orders", orderId), patch);
+    persist("musafir-orders", orders.map(o => o.id === orderId ? { ...o, ...patch } : o), setOrders);
+  };
+  const notifyCookForOrder = async (orderId: string, message?: string) => {
+    if (!user || user.role !== "admin") throw new Error("Administrator access required.");
+    const target = orders.find(o => o.id === orderId);
+    if (!target) throw new Error("Order not found.");
+    if (!target.assignedCookId || !target.assignedCookAlias) {
+      throw new Error("Assign a secret cook before sending a cook notification.");
+    }
+    const now = new Date().toISOString();
+    const alert: AdminAlert = {
+      id: `alert-${Date.now()}`,
+      orderId,
+      orderCode: target.code,
+      target: "cook",
+      recipientLabel: target.assignedCookAlias,
+      message: message?.trim() || `Prep order ${target.code} (${target.items.filter(l => !l.isComplimentary).length} main item(s)).`,
+      createdAt: now,
+    };
+    if (db && isFirebaseConfigured) {
+      await updateDoc(doc(db, "orders", orderId), { cookNotifiedAt: now });
+      await addDoc(collection(db, "notifications"), { targetUid: target.assignedCookId, targetRole: "seller", message: alert.message, orderId, createdAt: now });
+    }
+    persist("musafir-orders", orders.map(o => o.id === orderId ? { ...o, cookNotifiedAt: now } : o), setOrders);
+    persist("musafir-admin-alerts", [alert, ...adminAlerts].slice(0, 50), setAdminAlerts);
+  };
+  const notifyClientForOrder = async (orderId: string, message: string) => {
+    if (!user || user.role !== "admin") throw new Error("Administrator access required.");
+    const target = orders.find(o => o.id === orderId);
+    if (!target || !message.trim()) return;
+    const now = new Date().toISOString();
+    const alert: AdminAlert = {
+      id: `alert-${Date.now()}`,
+      orderId,
+      orderCode: target.code,
+      target: "client",
+      recipientLabel: `${target.buyerName} (${target.buyerPhone || "—"})`,
+      message: message.trim(),
+      createdAt: now,
+    };
+    if (db && isFirebaseConfigured) {
+      await addDoc(collection(db, "notifications"), { targetUid: target.buyerId, targetRole: "buyer", message: alert.message, orderId, createdAt: now });
+    }
+    persist("musafir-admin-alerts", [alert, ...adminAlerts].slice(0, 50), setAdminAlerts);
+  };
+  const toggleOrderLineDelivered = async (orderId: string, rowIndex: number) => {
+    if (!user || user.role !== "admin") throw new Error("Administrator access required.");
+    const target = orders.find(o => o.id === orderId);
+    if (!target) return;
+    const items = target.items.map((line, i) => i === rowIndex ? { ...line, delivered: !line.delivered } : line);
+    if (db && isFirebaseConfigured) await updateDoc(doc(db, "orders", orderId), { items });
+    persist("musafir-orders", orders.map(o => o.id === orderId ? { ...o, items } : o), setOrders);
+  };
+  const toggleOrderChecklistItem = async (orderId: string, key: string) => {
+    if (!user || user.role !== "admin") throw new Error("Administrator access required.");
+    const target = orders.find(o => o.id === orderId);
+    if (!target) return;
+    const checklist = { ...(target.checklist ?? {}), [key]: !target.checklist?.[key] };
+    if (db && isFirebaseConfigured) await updateDoc(doc(db, "orders", orderId), { checklist });
+    persist("musafir-orders", orders.map(o => o.id === orderId ? { ...o, checklist } : o), setOrders);
   };
   const applyOrderDiscount = async (id: string, discountType: "percent" | "fixed", discountValue: number) => {
     if (!user || user.role !== "admin") throw new Error("Administrator access required.");
@@ -647,7 +729,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value: AppContextValue = {
     locale, setLocale, t, user, login, resetPassword, previewAdmin, setDemoAdminCredentials, logout, dishes, wishes, orders, ledger, cart, tab, setTab, siteSettings, updateSiteSettings, applyFeeToAllDishes, addProduct, deleteDish,
-    addToCart, removeFromCart, setCartQuantity, placeOrder, createPhoneOrder, updateOrder, applyOrderDiscount, updateOrderStatus, updateDeliveryStatus, updateCookOrderStatus, sellerApplicants, requestSeller, markSellerContacted, approveSeller,
+    addToCart, removeFromCart, setCartQuantity, placeOrder, createPhoneOrder, updateOrder, assignCookToOrder, notifyCookForOrder, notifyClientForOrder, toggleOrderLineDelivered, toggleOrderChecklistItem, adminAlerts, applyOrderDiscount, updateOrderStatus, updateDeliveryStatus, updateCookOrderStatus, sellerApplicants, requestSeller, markSellerContacted, approveSeller,
     addWish, acceptWish, addDish, updateDishAvailability, updateDishPricing, updatePayment, addExpense,
     messages, sendMessage, demo: !isFirebaseConfigured, notifications,
   };
