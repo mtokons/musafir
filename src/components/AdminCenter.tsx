@@ -30,6 +30,7 @@ import { ShoppingListPanel } from "./ShoppingListPanel";
 import { DayWiseSummaryPanel } from "./DayWiseSummaryPanel";
 import { OrderDocumentsModal } from "./OrderDocuments";
 import { OrderEditModal } from "./OrderEditModal";
+import { DayWiseCustomerDelivery } from "./DayWiseCustomerDelivery";
 import type { CommunityOrder } from "../types";
 
 type AdminTab =
@@ -37,6 +38,7 @@ type AdminTab =
   | "orders"
   | "deliverables"
   | "daywise"
+  | "customer_delivery"
   | "shopping"
   | "menu"
   | "finance"
@@ -214,6 +216,7 @@ export function AdminCenter({
     { id: "dashboard", label: bn ? "ড্যাশবোর্ড" : "Dashboard", icon: <LayoutDashboard size={17} /> },
     { id: "deliverables", label: bn ? "ডেলিভারেবল ও চেকলিস্ট" : "Deliverables & Checklist", icon: <CheckSquare size={17} /> },
     { id: "daywise", label: bn ? "দিনভিত্তিক ডেলিভারি" : "Day-Wise Deliverables", icon: <CalendarDays size={17} />, badge: dayWiseDeliverables.length },
+    { id: "customer_delivery", label: bn ? "দিনভিত্তিক গ্রাহক ডেলিভারি" : "Day-Wise Customer Delivery", icon: <Users size={17} /> },
     { id: "shopping", label: bn ? "বাজার ও উপকরণ" : "Shopping & Ingredients", icon: <ShoppingCart size={17} /> },
     { id: "menu", label: bn ? "মেনু, প্যাকেজ ও কুক" : "Menu, Bundles & Cooks", icon: <ChefHat size={17} /> },
     { id: "finance", label: bn ? "ইনভয়েস ও হিসাব" : "Invoices & Finance", icon: <Wallet size={17} /> },
@@ -548,6 +551,11 @@ export function AdminCenter({
                 )}
               </div>
             </section>
+          )}
+
+          {/* TAB: DAY-WISE CUSTOMER DELIVERY SUMMARY */}
+          {activeTab === "customer_delivery" && (
+            <DayWiseCustomerDelivery onOpenDoc={order => setDocOrder(order)} />
           )}
 
           {/* TAB: SHOPPING & INGREDIENTS */}

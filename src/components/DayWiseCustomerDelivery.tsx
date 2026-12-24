@@ -1,0 +1,273 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { CalendarDays, FileText, Printer, Users } from "lucide-react";
+import { useApp } from "../context";
+import { buildComplimentaryLines } from "../lib/package-bundles";
+import type { CartLine, CommunityOrder } from "../types";
+
+const euro = (value: number) => `€${value.toFixed(2)}`;
+
+interface CustomerDayBucket {
+  customerKey: string;
+  name: string;
+  phone: string;
+  address: string;
+  orderCodes: string[];
+  orders: CommunityOrder[];
+  lines: CartLine[];
+  totalAmount: number;
+  totalQty: number;
+  paymentStatuses: string[];
+  notes: string[];
+  fulfilments: string[];
+}
+
+export function DayWiseCustomerDelivery({
+  onOpenDoc,
+}: {
+  onOpenDoc: (order: CommunityOrder) => void;
+}) {
+  const { locale, orders } = useApp();
+  const bn = locale === "bn";
+  const [selectedDate, setSelectedDate] = useState<string>("all");
+  const [includeCompleted, setIncludeCompleted] = useState(false);
+  const [packed, setPacked] = useState<Record<string, boolean>>({});
+
+  // Group non-cancelled orders by deliveryDate -> customer
+  const dayBuckets = useMemo(() => {
+    const map = new Map<string, Map<string, CustomerDayBucket>>();
+
+    for (const order of orders) {
+      if (order.status === "cancelled") continue;
+      if (!includeCompleted && order.status === "completed") continue;
+
+      const hasStoredComp = order.items.some(l => l.isComplimentary);
+      const expandedLines: CartLine[] = [];
+      for (const line of order.items) {
+        expandedLines.push(line);
+        if (!hasStoredComp && !line.isComplimentary) {
+          expandedLines.push(...buildComplimentaryLines(line));
+        }
+      }
+
+      // Split this order's expanded lines by deliveryDate
+      const linesByDate = new Map<string, CartLine[]>();
+      for (const line of expandedLines) {
+        const dk = line.deliveryDate || (order.requestedFor || order.date).slice(0, 10);
+        const arr = linesByDate.get(dk) ?? [];
+        arr.push(line);
+        linesByDate.set(dk, arr);
+      }
+
+      for (const [dk, dateLines] of linesByDate.entries()) {
+        const dayMap = map.get(dk) ?? new Map<string, CustomerDayBucket>();
+        const custKey = `${order.buyerName.trim().toLowerCase()}|${(order.buyerPhone || "").trim()}`;
+        const existing = dayMap.get(custKey);
+        const dateQty = dateLines.reduce((s, l) => s + l.quantity, 0);
+
+        if (existing) {
+          if (!existing.orderCodes.includes(order.code)) {
+            existing.orderCodes.push(order.code);
+            existing.orders.push(order);
+            existing.totalAmount += order.total;
+          }
+          existing.lines.push(...dateLines);
+          existing.totalQty += dateQty;
+          if (!existing.paymentStatuses.includes(order.payment)) existing.paymentStatuses.push(order.payment);
+          if (order.note && !existing.notes.includes(order.note)) existing.notes.push(order.note);
+          if (!existing.fulfilments.includes(order.fulfilment)) existing.fulfilments.push(order.fulfilment);
+          if (!existing.address && order.buyerAddress) existing.address = order.buyerAddress;
+        } else {
+          dayMap.set(custKey, {
+            customerKey: custKey,
+            name: order.buyerName,
+            phone: order.buyerPhone || "—",
+            address: order.buyerAddress || "",
+            orderCodes: [order.code],
+            orders: [order],
+            lines: [...dateLines],
+            totalAmount: order.total,
+            totalQty: dateQty,
+            paymentStatuses: [order.payment],
+            notes: order.note ? [order.note] : [],
+            fulfilments: [order.fulfilment],
+          });
+        }
+        map.set(dk, dayMap);
+      }
+    }
+
+    return [...map.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([dateKey, custMap]) => ({
+        dateKey,
+        customers: [...custMap.values()].sort((a, b) => a.name.localeCompare(b.name)),
+      }));
+  }, [orders, includeCompleted]);
+
+  const availableDates = dayBuckets.map(d => d.dateKey);
+  const visibleDays = selectedDate === "all"
+    ? dayBuckets
+    : dayBuckets.filter(d => d.dateKey === selectedDate);
+
+  const togglePacked = (key: string) => {
+    setPacked(prev => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  return (
+    <section className="ac-card customer-delivery-sheet">
+      <div className="ac-order-head no-print" style={{ marginBottom: 12 }}>
+        <div>
+          <h2 style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <Users size={19} />
+            {bn ? "দিনভিত্তিক গ্রাহক ডেলিভারি সারাংশ" : "Day-Wise Customer Delivery Summary"}
+          </h2>
+          <p className="ac-card-sub" style={{ marginBottom: 0 }}>
+            {bn
+              ? "প্রতিদিন কতজন গ্রাহক, কোন অর্ডার এবং কার জন্য কোন কোন খাবার ও ফ্রি প্যাকিং দিতে হবে—প্রিন্ট করে প্রতিটি ব্যাগ সাজিয়ে নিন।"
+              : "See every customer per day, their orders, and exact packing elements (incl. complimentary items) ready to print."}
+          </p>
+        </div>
+        <div className="ac-controls">
+          <select value={selectedDate} onChange={e => setSelectedDate(e.target.value)} aria-label="Filter delivery date">
+            <option value="all">{bn ? "সব তারিখ" : "All Dates"} ({availableDates.length})</option>
+            {availableDates.map(d => (
+              <option key={d} value={d}>{d}</option>
+            ))}
+          </select>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.78rem", color: "#cbd5e1", cursor: "pointer" }}>
+            <input type="checkbox" checked={includeCompleted} onChange={e => setIncludeCompleted(e.target.checked)} />
+            {bn ? "সম্পন্ন অর্ডারও" : "Incl. completed"}
+          </label>
+          <button type="button" className="ac-btn ac-btn-pink" onClick={() => window.print()}>
+            <Printer size={14} /> {bn ? "প্রিন্ট / PDF" : "Print / PDF"}
+          </button>
+        </div>
+      </div>
+
+      {visibleDays.length === 0 ? (
+        <p className="ac-card-sub">{bn ? "এই মুহূর্তে ডেলিভারির মতো কোনো অর্ডার নেই।" : "No customer deliveries found."}</p>
+      ) : (
+        <div style={{ display: "grid", gap: 20 }}>
+          {visibleDays.map(day => {
+            const totalOrders = new Set(day.customers.flatMap(c => c.orderCodes)).size;
+            const totalQty = day.customers.reduce((s, c) => s + c.totalQty, 0);
+            const totalDue = day.customers.reduce((s, c) => s + c.totalAmount, 0);
+            return (
+              <div key={day.dateKey} className="cd-day-block">
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 8,
+                    padding: "10px 14px",
+                    borderRadius: 12,
+                    background: "linear-gradient(135deg, #14532d, #166534)",
+                    color: "#fff",
+                    marginBottom: 12,
+                  }}
+                >
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: 8, fontWeight: 700, fontSize: "1rem" }}>
+                    <CalendarDays size={17} />
+                    {bn ? `ডেলিভারির তারিখ: ${day.dateKey}` : `Delivery Date: ${day.dateKey}`}
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 10, fontSize: "0.82rem", fontWeight: 600 }}>
+                    <span>👥 {day.customers.length} {bn ? "জন গ্রাহক" : "customers"}</span>
+                    <span>📦 {totalOrders} {bn ? "টি অর্ডার" : "orders"}</span>
+                    <span>🍽 {totalQty} {bn ? "আইটেম" : "pcs"}</span>
+                    <span>💶 {euro(totalDue)}</span>
+                  </div>
+                </div>
+
+                <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))" }}>
+                  {day.customers.map(cust => (
+                    <article key={`${day.dateKey}-${cust.customerKey}`} className="ac-order-item cd-customer-card">
+                      <div className="ac-order-head">
+                        <div>
+                          <b style={{ fontSize: "1rem", color: "#fff" }}>{cust.name}</b>
+                          <small style={{ display: "block", color: "#cbd5e1", marginTop: 2 }}>
+                            📞 {cust.phone}{cust.address ? ` · 📍 ${cust.address}` : ""}
+                          </small>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+                            {cust.orderCodes.map(code => (
+                              <span key={code} className="ac-chip ac-chip-blue">{code}</span>
+                            ))}
+                            {cust.fulfilments.map(f => (
+                              <span key={f} className="ac-chip ac-chip-amber">{f}</span>
+                            ))}
+                            {cust.paymentStatuses.map(p => (
+                              <span key={p} className={`ac-chip ${p === "Completed" ? "ac-chip-green" : "ac-chip-pink"}`}>{p}</span>
+                            ))}
+                          </div>
+                        </div>
+                        <div style={{ textAlign: "right" }}>
+                          <strong style={{ fontSize: "1.05rem", color: "#6ee7b7" }}>{euro(cust.totalAmount)}</strong>
+                          {cust.orders[0] && (
+                            <button
+                              type="button"
+                              className="ac-btn ac-btn-ghost no-print"
+                              style={{ display: "flex", marginTop: 6, padding: "4px 8px", fontSize: "0.72rem" }}
+                              onClick={() => onOpenDoc(cust.orders[0])}
+                            >
+                              <FileText size={12} /> PDF
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div style={{ borderTop: "1px solid rgba(255,255,255,0.1)", paddingTop: 8, display: "grid", gap: 5 }}>
+                        <small style={{ color: "#94a3b8", fontWeight: 600 }}>
+                          {bn ? `প্যাকিং তালিকা (মোট ${cust.totalQty} পিস/ইউনিট):` : `Packing List (${cust.totalQty} units total):`}
+                        </small>
+                        {cust.lines.map((line, idx) => {
+                          const chkKey = `${day.dateKey}-${cust.customerKey}-${idx}`;
+                          return (
+                            <label
+                              key={chkKey}
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                gap: 8,
+                                fontSize: "0.82rem",
+                                cursor: "pointer",
+                                textDecoration: packed[chkKey] ? "line-through" : "none",
+                                opacity: packed[chkKey] ? 0.55 : 1,
+                              }}
+                            >
+                              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                                <input type="checkbox" checked={Boolean(packed[chkKey])} onChange={() => togglePacked(chkKey)} />
+                                <span>
+                                  {line.dish.title[locale]}
+                                  {line.isComplimentary && (
+                                    <small style={{ color: "#6ee7b7", marginLeft: 4 }}>({bn ? "ফ্রি" : "inkl."})</small>
+                                  )}
+                                </span>
+                              </span>
+                              <b style={{ whiteSpace: "nowrap" }}>{line.quantity}×</b>
+                            </label>
+                          );
+                        })}
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.78rem", color: "#cbd5e1", borderTop: "1px dashed rgba(255,255,255,0.12)", paddingTop: 6, marginTop: 4 }}>
+                          <span>☐ {bn ? "টিস্যু / ন্যাপকিন ও চামচ" : "Servietten & Besteck"}</span>
+                          <span>☐ {bn ? "ব্যাগ রেডি" : "Beutel bereit"}</span>
+                        </div>
+                      </div>
+
+                      {cust.notes.length > 0 && (
+                        <small style={{ color: "#fcd34d" }}>📝 {cust.notes.join(" · ")}</small>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
