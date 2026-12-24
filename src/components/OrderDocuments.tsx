@@ -1,11 +1,12 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { FileText, Printer, Truck, X } from "lucide-react";
 import { useApp } from "../context";
 import { cartTotalCents, unitPriceCents } from "../lib/pricing";
 import { formatRequestedFor } from "../lib/order-fulfilment";
 import { buildComplimentaryLines, complimentaryDiscountCents } from "../lib/package-bundles";
+import { printElementClean } from "../lib/print-element";
 import type { CartLine, CommunityOrder } from "../types";
 
 const euro = (value: number) => `€${value.toFixed(2)}`;
@@ -31,6 +32,7 @@ export function OrderDocumentsModal({
     return saved.includes("4916096887026") ? "" : saved;
   });
   const [saving, setSaving] = useState(false);
+  const sheetRef = useRef<HTMLElement | null>(null);
 
   const updateWhatsapp = (value: string) => {
     setWhatsappNumber(value);
@@ -125,7 +127,7 @@ export function OrderDocumentsModal({
             </button>
           </div>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <button type="button" className="button button-dark" onClick={() => window.print()}>
+            <button type="button" className="button button-dark" onClick={() => printElementClean(sheetRef.current, `Musafir ${liveOrder.code}`)}>
               <Printer size={15} />
               {bn ? "প্রিন্ট / PDF" : "Drucken / PDF"}
             </button>
@@ -166,7 +168,7 @@ export function OrderDocumentsModal({
         </div>
 
         {/* Printable Document */}
-        <article className="doc-sheet">
+        <article ref={sheetRef} className="doc-sheet">
           <header className="doc-header">
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
               <img

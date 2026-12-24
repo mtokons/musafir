@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { CalendarDays, FileText, Printer, Users, X } from "lucide-react";
 import { useApp } from "../context";
 import { buildComplimentaryLines } from "../lib/package-bundles";
+import { printElementClean } from "../lib/print-element";
 import type { CartLine, CommunityOrder } from "../types";
 
 const euro = (value: number) => `€${value.toFixed(2)}`;
@@ -36,6 +37,7 @@ export function DayWiseCustomerDelivery({
   const [packed, setPacked] = useState<Record<string, boolean>>({});
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewCols, setPreviewCols] = useState<1 | 2>(2);
+  const sheetRef = useRef<HTMLElement | null>(null);
   const [dayNotes, setDayNotes] = useState<Record<string, string>>(() => {
     if (typeof window === "undefined") return {};
     try {
@@ -343,7 +345,7 @@ export function DayWiseCustomerDelivery({
                 </button>
               </div>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <button type="button" className="button button-dark" onClick={() => window.print()}>
+                <button type="button" className="button button-dark" onClick={() => printElementClean(sheetRef.current, "Musafir Customer Delivery Sheet")}>
                   <Printer size={15} /> {bn ? "প্রিন্ট / PDF সেভ" : "Print / Save PDF"}
                 </button>
                 <button type="button" className="icon-button" onClick={() => setPreviewOpen(false)} aria-label="Close">
@@ -352,7 +354,7 @@ export function DayWiseCustomerDelivery({
               </div>
             </div>
 
-            <article className="doc-sheet" style={{ padding: 18 }}>
+            <article ref={sheetRef} className="doc-sheet" style={{ padding: 18 }}>
               <header className="doc-header" style={{ marginBottom: 14 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                   <img
