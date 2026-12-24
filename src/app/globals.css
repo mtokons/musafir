@@ -779,11 +779,17 @@ a { color: inherit; text-decoration: none; }
     size: A4 portrait;
     margin: 10mm;
   }
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box !important;
+  }
   html,
   body {
     height: auto !important;
     overflow: visible !important;
-    background: #fff !important;
+    background: #ffffff !important;
+    background-color: #ffffff !important;
     margin: 0 !important;
     padding: 0 !important;
   }

@@ -402,8 +402,11 @@ export function DayWiseCustomerDelivery({
                     <div
                       className={previewCols === 2 ? "pv-cols-2" : "pv-cols-1"}
                       style={{
-                        columnCount: previewCols,
-                        columnGap: "12px",
+                        display: "grid",
+                        gridTemplateColumns: previewCols === 2 ? "minmax(0, 1fr) minmax(0, 1fr)" : "minmax(0, 1fr)",
+                        gap: "10px",
+                        width: "100%",
+                        boxSizing: "border-box",
                       }}
                     >
                       {day.customers.map(cust => (
@@ -415,13 +418,14 @@ export function DayWiseCustomerDelivery({
                             display: "block",
                             border: "1px solid #cbd5e1",
                             borderRadius: 10,
-                            padding: "10px 12px",
-                            marginBottom: 12,
-                            background: "#faf8f5",
+                            padding: "9px 11px",
+                            background: "#ffffff",
                             color: "#1c1917",
-                            fontSize: "0.8rem",
+                            fontSize: "0.78rem",
                             boxSizing: "border-box",
                             width: "100%",
+                            minWidth: 0,
+                            overflow: "hidden",
                           }}
                         >
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, borderBottom: "1px solid #e7e5e4", paddingBottom: 6, marginBottom: 6 }}>
@@ -458,7 +462,7 @@ export function DayWiseCustomerDelivery({
                                       <span style={{ color: "#166534", fontSize: "0.7rem", marginLeft: 4 }}>({bn ? "ফ্রি" : "inkl."})</span>
                                     )}
                                   </td>
-                                  <td style={{ width: 44, padding: "3px 0 3px 4px", textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" }}>
+                                  <td style={{ width: 38, padding: "3px 2px 3px 4px", textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" }}>
                                     {line.quantity}×
                                   </td>
                                 </tr>
