@@ -340,15 +340,28 @@ export function AdminCenter({
                               <small style={{ display: "block", color: "#cbd5e1", marginTop: 4 }}>
                                 {order.buyerName} · {order.buyerPhone || "—"}{order.buyerAddress ? ` · ${order.buyerAddress}` : ""}
                               </small>
-                              <div style={{ display: "grid", gap: 3, marginTop: 8, fontSize: "0.82rem", color: "#e2e8f0" }}>
-                                {order.items.map((x, idx) => (
-                                  <div key={`${x.rowId ?? x.dish.id}-${idx}`}>
-                                    <b>{x.quantity} ×</b> {x.dish.title[locale]}
-                                    {x.deliveryDate && <span style={{ color: "#7dd3fc", marginLeft: 6 }}>[{x.deliveryDate}]</span>}
-                                    {x.isComplimentary && <span style={{ color: "#6ee7b7", marginLeft: 6 }}>({bn ? "ফ্রি প্যাকেজ" : "Gratis"})</span>}
-                                    {x.paidQuantity !== undefined && <span style={{ color: "#fcd34d", marginLeft: 6 }}>({bn ? `পেইড: ${x.paidQuantity}` : `Paid: ${x.paidQuantity}`})</span>}
-                                  </div>
-                                ))}
+                              <div style={{ display: "grid", gap: 6, marginTop: 8, fontSize: "0.82rem", color: "#e2e8f0" }}>
+                                {(() => {
+                                  const byDate = new Map<string, typeof order.items>();
+                                  for (const line of order.items) {
+                                    const dk = line.deliveryDate || (order.requestedFor || order.date).slice(0, 10);
+                                    const arr = byDate.get(dk) ?? [];
+                                    arr.push(line);
+                                    byDate.set(dk, arr);
+                                  }
+                                  return [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([dk, dLines]) => (
+                                    <div key={dk} style={{ borderLeft: "2px solid #0ea5e9", paddingLeft: 8 }}>
+                                      <small style={{ display: "block", color: "#7dd3fc", fontWeight: 700, marginBottom: 2 }}>📅 {dk}</small>
+                                      {dLines.map((x, idx) => (
+                                        <div key={`${dk}-${x.rowId ?? x.dish.id}-${idx}`}>
+                                          <b>{x.quantity} ×</b> {x.dish.title[locale]}
+                                          {x.isComplimentary && <span style={{ color: "#6ee7b7", marginLeft: 6 }}>({bn ? "ফ্রি প্যাকেজ" : "Gratis"})</span>}
+                                          {x.paidQuantity !== undefined && <span style={{ color: "#fcd34d", marginLeft: 6 }}>({bn ? `পেইড: ${x.paidQuantity}` : `Paid: ${x.paidQuantity}`})</span>}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  ));
+                                })()}
                               </div>
                               {order.requestedFor && <small style={{ display: "block", color: "#94a3b8", marginTop: 4 }}>{formatRequestedFor(order.requestedFor)}</small>}
                               {order.note && <small style={{ display: "block", color: "#fcd34d", marginTop: 4 }}>📝 {order.note}</small>}

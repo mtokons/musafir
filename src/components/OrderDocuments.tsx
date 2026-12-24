@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { FileText, Printer, Truck, X } from "lucide-react";
 import { useApp } from "../context";
 import { cartTotalCents, unitPriceCents } from "../lib/pricing";
@@ -9,6 +9,8 @@ import { buildComplimentaryLines, complimentaryDiscountCents } from "../lib/pack
 import type { CartLine, CommunityOrder } from "../types";
 
 const euro = (value: number) => `€${value.toFixed(2)}`;
+
+const FragmentGroup = Fragment;
 
 export function OrderDocumentsModal({
   order,
@@ -42,6 +44,18 @@ export function OrderDocumentsModal({
       displayItems.push(...buildComplimentaryLines(line));
     }
   }
+
+  // Group displayItems chronologically by deliveryDate for crisp date-separated PDF sections
+  const groupedByDate = (() => {
+    const map = new Map<string, CartLine[]>();
+    for (const line of displayItems) {
+      const key = line.deliveryDate || (liveOrder.requestedFor || liveOrder.date).slice(0, 10);
+      const list = map.get(key) ?? [];
+      list.push(line);
+      map.set(key, list);
+    }
+    return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
+  })();
 
   // Aggregate total deliverable count (included + additional) so the preparer sees exact totals
   const rutiIncluded = displayItems
@@ -215,44 +229,67 @@ export function OrderDocumentsModal({
               </tr>
             </thead>
             <tbody>
-              {displayItems.map((line, index) => {
-                const unit = unitPriceCents(line) / 100;
-                const rowDate = line.deliveryDate || (liveOrder.requestedFor || liveOrder.date).slice(0, 10);
+              {groupedByDate.map(([dateKey, dateLines]) => {
+                const dateQty = dateLines.reduce((s, l) => s + l.quantity, 0);
+                const datePayable = dateLines
+                  .filter(l => !l.isComplimentary)
+                  .reduce((s, l) => s + (unitPriceCents(l) * l.quantity) / 100, 0);
+                const colSpan = view === "invoice" ? 6 : 4;
                 return (
-                  <tr key={`${line.rowId ?? line.dish.id}-${index}`} style={line.isComplimentary ? { background: "#f0fdf4" } : undefined}>
-                    <td>{index + 1}</td>
-                    <td>
-                      <b>{line.dish.title[locale]}</b>
-                      {line.isComplimentary ? (
-                        <small style={{ display: "inline-block", marginLeft: 6, color: "#166534", fontWeight: 700 }}>
-                          ({bn ? "প্যাকেজে অন্তর্ভুক্ত · ফ্রি" : "Im Paket inklusive"})
-                        </small>
-                      ) : line.dish.id.startsWith("additional-") ? (
-                        <small style={{ display: "inline-block", marginLeft: 6, color: "#92400e", fontWeight: 600 }}>
-                          ({bn ? "অতিরিক্ত অর্ডার" : "Zusätzlich bestellt"})
-                        </small>
-                      ) : null}
-                      {line.variant && <small style={{ display: "block" }}>{line.variant.name[locale]}</small>}
-                      {line.addons.length > 0 && (
-                        <small style={{ display: "block" }}>
-                          + {line.addons.map(a => a.name[locale]).join(", ")}
-                        </small>
-                      )}
-                      {line.paidQuantity !== undefined && (
-                        <small style={{ display: "block", color: "#92400e" }}>
-                          {bn ? `পেইড: ${line.paidQuantity} · বাকি: ${Math.max(0, line.quantity - line.paidQuantity)}` : `Bezahlt: ${line.paidQuantity} · Offen: ${Math.max(0, line.quantity - line.paidQuantity)}`}
-                        </small>
-                      )}
-                    </td>
-                    <td style={{ textAlign: "center", whiteSpace: "nowrap", fontWeight: 600 }}>{rowDate}</td>
-                    <td style={{ textAlign: "center", fontWeight: 700, fontSize: "1rem" }}>{line.quantity}</td>
-                    {view === "invoice" && <td style={{ textAlign: "right" }}>{euro(unit)}</td>}
-                    {view === "invoice" && (
-                      <td style={{ textAlign: "right", fontWeight: 600, textDecoration: line.isComplimentary ? "line-through" : "none", color: line.isComplimentary ? "#166534" : undefined }}>
-                        {euro(unit * line.quantity)}
+                  <FragmentGroup key={dateKey}>
+                    <tr style={{ background: "#14532d", color: "#fff" }}>
+                      <td colSpan={colSpan} style={{ padding: "7px 10px", fontWeight: 700, fontSize: "0.84rem" }}>
+                        📅 {bn ? `ডেলিভারির তারিখ: ${dateKey}` : `Lieferdatum: ${dateKey}`}
+                        <span style={{ marginLeft: 12, fontWeight: 500, opacity: 0.9 }}>
+                          ({dateLines.length} {bn ? "আইটেম" : "Pos."} · {bn ? "মোট পরিমাণ:" : "Menge:"} {dateQty})
+                        </span>
+                        {view === "invoice" && (
+                          <span style={{ float: "right", fontWeight: 700 }}>
+                            {bn ? "এই দিনের মূল্য:" : "Tageswert:"} {euro(datePayable)}
+                          </span>
+                        )}
                       </td>
-                    )}
-                  </tr>
+                    </tr>
+                    {dateLines.map((line, index) => {
+                      const unit = unitPriceCents(line) / 100;
+                      return (
+                        <tr key={`${dateKey}-${line.rowId ?? line.dish.id}-${index}`} style={line.isComplimentary ? { background: "#f0fdf4" } : undefined}>
+                          <td>{index + 1}</td>
+                          <td>
+                            <b>{line.dish.title[locale]}</b>
+                            {line.isComplimentary ? (
+                              <small style={{ display: "inline-block", marginLeft: 6, color: "#166534", fontWeight: 700 }}>
+                                ({bn ? "প্যাকেজে অন্তর্ভুক্ত · ফ্রি" : "Im Paket inklusive"})
+                              </small>
+                            ) : line.dish.id.startsWith("additional-") ? (
+                              <small style={{ display: "inline-block", marginLeft: 6, color: "#92400e", fontWeight: 600 }}>
+                                ({bn ? "অতিরিক্ত অর্ডার" : "Zusätzlich bestellt"})
+                              </small>
+                            ) : null}
+                            {line.variant && <small style={{ display: "block" }}>{line.variant.name[locale]}</small>}
+                            {line.addons.length > 0 && (
+                              <small style={{ display: "block" }}>
+                                + {line.addons.map(a => a.name[locale]).join(", ")}
+                              </small>
+                            )}
+                            {line.paidQuantity !== undefined && (
+                              <small style={{ display: "block", color: "#92400e" }}>
+                                {bn ? `পেইড: ${line.paidQuantity} · বাকি: ${Math.max(0, line.quantity - line.paidQuantity)}` : `Bezahlt: ${line.paidQuantity} · Offen: ${Math.max(0, line.quantity - line.paidQuantity)}`}
+                              </small>
+                            )}
+                          </td>
+                          <td style={{ textAlign: "center", whiteSpace: "nowrap", fontWeight: 600 }}>{dateKey}</td>
+                          <td style={{ textAlign: "center", fontWeight: 700, fontSize: "1rem" }}>{line.quantity}</td>
+                          {view === "invoice" && <td style={{ textAlign: "right" }}>{euro(unit)}</td>}
+                          {view === "invoice" && (
+                            <td style={{ textAlign: "right", fontWeight: 600, textDecoration: line.isComplimentary ? "line-through" : "none", color: line.isComplimentary ? "#166534" : undefined }}>
+                              {euro(unit * line.quantity)}
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </FragmentGroup>
                 );
               })}
             </tbody>
