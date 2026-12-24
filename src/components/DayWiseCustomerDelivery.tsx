@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CalendarDays, FileText, Printer, Users } from "lucide-react";
+import { CalendarDays, FileText, Printer, Users, X } from "lucide-react";
 import { useApp } from "../context";
 import { buildComplimentaryLines } from "../lib/package-bundles";
 import type { CartLine, CommunityOrder } from "../types";
@@ -34,6 +34,8 @@ export function DayWiseCustomerDelivery({
   const [selectedDate, setSelectedDate] = useState<string>("all");
   const [includeCompleted, setIncludeCompleted] = useState(false);
   const [packed, setPacked] = useState<Record<string, boolean>>({});
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewCols, setPreviewCols] = useState<1 | 2>(2);
   const [dayNotes, setDayNotes] = useState<Record<string, string>>(() => {
     if (typeof window === "undefined") return {};
     try {
@@ -166,8 +168,8 @@ export function DayWiseCustomerDelivery({
             <input type="checkbox" checked={includeCompleted} onChange={e => setIncludeCompleted(e.target.checked)} />
             {bn ? "সম্পন্ন অর্ডারও" : "Incl. completed"}
           </label>
-          <button type="button" className="ac-btn ac-btn-pink" onClick={() => window.print()}>
-            <Printer size={14} /> {bn ? "প্রিন্ট / PDF" : "Print / PDF"}
+          <button type="button" className="ac-btn ac-btn-pink" onClick={() => setPreviewOpen(true)}>
+            <Printer size={14} /> {bn ? "PDF প্রিভিউ / প্রিন্ট" : "PDF Preview / Print"}
           </button>
         </div>
       </div>
@@ -313,6 +315,181 @@ export function DayWiseCustomerDelivery({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Clean White A4 PDF Preview Modal (WYSIWYG — prints exactly what you see) */}
+      {previewOpen && (
+        <div className="modal-backdrop doc-modal-backdrop" onMouseDown={e => e.target === e.currentTarget && setPreviewOpen(false)}>
+          <div className="doc-modal" style={{ width: "min(980px, 96vw)" }}>
+            <div className="doc-toolbar no-print">
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <b style={{ color: "#14532d", fontSize: "0.95rem" }}>
+                  {bn ? "PDF প্রিভিউ — দিনভিত্তিক গ্রাহক ডেলিভারি" : "PDF Preview — Day-Wise Customer Delivery"}
+                </b>
+                <button
+                  type="button"
+                  className={`button ${previewCols === 2 ? "button-dark" : "admin-secondary"}`}
+                  onClick={() => setPreviewCols(2)}
+                >
+                  {bn ? "২ কলাম" : "2 Columns"}
+                </button>
+                <button
+                  type="button"
+                  className={`button ${previewCols === 1 ? "button-dark" : "admin-secondary"}`}
+                  onClick={() => setPreviewCols(1)}
+                >
+                  {bn ? "১ কলাম" : "1 Column"}
+                </button>
+              </div>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <button type="button" className="button button-dark" onClick={() => window.print()}>
+                  <Printer size={15} /> {bn ? "প্রিন্ট / PDF সেভ" : "Print / Save PDF"}
+                </button>
+                <button type="button" className="icon-button" onClick={() => setPreviewOpen(false)} aria-label="Close">
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <article className="doc-sheet" style={{ padding: 18 }}>
+              <header className="doc-header" style={{ marginBottom: 14 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <img
+                    src="/images/musafir-traveler-logo.png"
+                    alt="Musafir Logo"
+                    style={{ width: 44, height: 44, objectFit: "contain", borderRadius: 8 }}
+                  />
+                  <div>
+                    <h2 style={{ fontSize: "1.1rem" }}>{bn ? "মুসাফির ক্যাফে, হামবুর্গ" : "Musafir Cafe, Hamburg"}</h2>
+                    <p>{bn ? "দিনভিত্তিক গ্রাহক ডেলিভারি ও প্যাকিং তালিকা · WhatsApp: +4916096887026" : "Day-Wise Customer Delivery & Packing Sheet · WhatsApp: +4916096887026"}</p>
+                  </div>
+                </div>
+                <div style={{ textAlign: "right", fontSize: "0.78rem", color: "#57534e" }}>
+                  <b>{selectedDate === "all" ? (bn ? "সব তারিখ" : "All Dates") : selectedDate}</b>
+                  <div>{new Date().toLocaleDateString(bn ? "bn-BD" : "de-DE")}</div>
+                </div>
+              </header>
+
+              {visibleDays.map(day => {
+                const totalOrders = new Set(day.customers.flatMap(c => c.orderCodes)).size;
+                const totalQty = day.customers.reduce((s, c) => s + c.totalQty, 0);
+                const totalDue = day.customers.reduce((s, c) => s + c.totalAmount, 0);
+                return (
+                  <div key={`pv-${day.dateKey}`} style={{ marginBottom: 18 }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 8,
+                        background: "#14532d",
+                        color: "#fff",
+                        padding: "7px 12px",
+                        borderRadius: 8,
+                        marginBottom: 10,
+                        fontSize: "0.85rem",
+                        fontWeight: 700,
+                      }}
+                    >
+                      <span>📅 {bn ? `তারিখ: ${day.dateKey}` : `Date: ${day.dateKey}`}</span>
+                      <span>
+                        {day.customers.length} {bn ? "জন গ্রাহক" : "customers"} · {totalOrders} {bn ? "অর্ডার" : "orders"} · {totalQty} {bn ? "পিস" : "pcs"} · {euro(totalDue)}
+                      </span>
+                    </div>
+
+                    <div
+                      className={previewCols === 2 ? "pv-cols-2" : "pv-cols-1"}
+                      style={{
+                        columnCount: previewCols,
+                        columnGap: "12px",
+                      }}
+                    >
+                      {day.customers.map(cust => (
+                        <div
+                          key={`pv-${day.dateKey}-${cust.customerKey}`}
+                          style={{
+                            breakInside: "avoid",
+                            pageBreakInside: "avoid",
+                            display: "block",
+                            border: "1px solid #cbd5e1",
+                            borderRadius: 10,
+                            padding: "10px 12px",
+                            marginBottom: 12,
+                            background: "#faf8f5",
+                            color: "#1c1917",
+                            fontSize: "0.8rem",
+                            boxSizing: "border-box",
+                            width: "100%",
+                          }}
+                        >
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, borderBottom: "1px solid #e7e5e4", paddingBottom: 6, marginBottom: 6 }}>
+                            <div>
+                              <b style={{ fontSize: "0.9rem", color: "#14532d" }}>{cust.name}</b>
+                              <div style={{ fontSize: "0.75rem", color: "#57534e" }}>
+                                {cust.phone}{cust.address ? ` · ${cust.address}` : ""}
+                              </div>
+                              <div style={{ fontSize: "0.72rem", marginTop: 3, display: "flex", flexWrap: "wrap", gap: 4 }}>
+                                {cust.orderCodes.map(code => (
+                                  <span key={code} style={{ background: "#e0f2fe", color: "#0c4a6e", padding: "1px 6px", borderRadius: 999, fontWeight: 600 }}>{code}</span>
+                                ))}
+                                {cust.partLabels.map(label => (
+                                  <span key={label} style={{ background: "#dcfce7", color: "#166534", padding: "1px 6px", borderRadius: 999, fontWeight: 700 }}>{label}</span>
+                                ))}
+                                {cust.fulfilments.map(f => (
+                                  <span key={f} style={{ background: "#fef3c7", color: "#92400e", padding: "1px 6px", borderRadius: 999, fontWeight: 600 }}>{f}</span>
+                                ))}
+                              </div>
+                            </div>
+                            <div style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                              <b style={{ fontSize: "0.9rem", color: "#14532d" }}>{euro(cust.totalAmount)}</b>
+                              <div style={{ fontSize: "0.7rem", color: "#78716c" }}>{cust.paymentStatuses.join(", ")}</div>
+                            </div>
+                          </div>
+
+                          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.78rem", tableLayout: "fixed" }}>
+                            <tbody>
+                              {cust.lines.map((line, idx) => (
+                                <tr key={`pv-l-${idx}`} style={{ borderBottom: "1px solid #f5f5f4" }}>
+                                  <td style={{ padding: "3px 4px 3px 0", wordBreak: "break-word" }}>
+                                    ☐ {line.dish.title[locale]}
+                                    {line.isComplimentary && (
+                                      <span style={{ color: "#166534", fontSize: "0.7rem", marginLeft: 4 }}>({bn ? "ফ্রি" : "inkl."})</span>
+                                    )}
+                                  </td>
+                                  <td style={{ width: 44, padding: "3px 0 3px 4px", textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" }}>
+                                    {line.quantity}×
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+
+                          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.72rem", color: "#57534e", borderTop: "1px dashed #cbd5e1", paddingTop: 5, marginTop: 6 }}>
+                            <span>☐ {bn ? "টিস্যু / চামচ" : "Servietten / Besteck"}</span>
+                            <span>☐ {bn ? "ব্যাগ রেডি" : "Beutel bereit"}</span>
+                          </div>
+
+                          {cust.notes.length > 0 && (
+                            <div style={{ marginTop: 5, fontSize: "0.74rem", color: "#92400e", background: "#fefce8", padding: "3px 6px", borderRadius: 4 }}>
+                              📝 {cust.notes.join(" · ")}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    {dayNotes[day.dateKey]?.trim() && (
+                      <div style={{ marginTop: 6, padding: "6px 10px", borderRadius: 6, background: "#fefce8", border: "1px solid #eab308", fontSize: "0.78rem", color: "#1c1917", breakInside: "avoid" }}>
+                        <b>📝 {bn ? `দিনের নোট (${day.dateKey}):` : `Tagesnotiz (${day.dateKey}):`}</b> {dayNotes[day.dateKey]}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </article>
+          </div>
         </div>
       )}
     </section>

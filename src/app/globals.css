@@ -787,11 +787,11 @@ a { color: inherit; text-decoration: none; }
     margin: 0 !important;
     padding: 0 !important;
   }
-  /* Hide only elements that do NOT contain the invoice modal or customer delivery sheet */
-  body > *:not(.doc-modal-backdrop):not(:has(.doc-modal-backdrop)):not(:has(.customer-delivery-sheet)),
-  .site-shell > *:not(.doc-modal-backdrop):not(:has(.doc-modal-backdrop)):not(:has(.customer-delivery-sheet)),
-  .ac-shell > *:not(.doc-modal-backdrop):not(:has(.doc-modal-backdrop)):not(:has(.customer-delivery-sheet)),
-  .ac-main > *:not(.doc-modal-backdrop):not(:has(.doc-modal-backdrop)):not(:has(.customer-delivery-sheet)),
+  /* Hide only elements that do NOT contain the active printable modal */
+  body > *:not(.doc-modal-backdrop):not(:has(.doc-modal-backdrop)),
+  .site-shell > *:not(.doc-modal-backdrop):not(:has(.doc-modal-backdrop)),
+  .ac-shell > *:not(.doc-modal-backdrop):not(:has(.doc-modal-backdrop)),
+  .ac-main > *:not(.doc-modal-backdrop):not(:has(.doc-modal-backdrop)),
   .no-print {
     display: none !important;
   }
@@ -839,6 +839,8 @@ a { color: inherit; text-decoration: none; }
     width: 100% !important;
     overflow: visible !important;
     font-size: 11px !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
   .doc-table {
     font-size: 11px !important;
@@ -858,83 +860,5 @@ a { color: inherit; text-decoration: none; }
   .doc-table th,
   .doc-table td {
     padding: 6px 6px !important;
-  }
-  .ac-content,
-  .ac-card,
-  .customer-delivery-sheet,
-  .cd-days-wrap,
-  .cd-day-grid {
-    display: block !important;
-    font-size: 0 !important;
-    padding: 0 !important;
-    margin: 0 -1% 0 0 !important;
-  }
-  .cd-day-block {
-    display: block !important;
-    position: static !important;
-    break-inside: auto !important;
-    page-break-inside: auto !important;
-    break-before: auto !important;
-    page-break-before: auto !important;
-    margin: 0 0 14px !important;
-  }
-  .cd-customer-card {
-    display: inline-block !important;
-    width: 48.5% !important;
-    margin: 0 1.5% 10px 0 !important;
-    vertical-align: top !important;
-    box-sizing: border-box !important;
-    font-size: 10.5px !important;
-    line-height: 1.35 !important;
-    background: #faf8f5 !important;
-    color: #1c1917 !important;
-    border: 1.5px solid #cbd5e1 !important;
-    border-radius: 10px !important;
-    padding: 10px 11px !important;
-    break-inside: avoid !important;
-    page-break-inside: avoid !important;
-  }
-  .cd-customer-card * {
-    color: #1c1917 !important;
-    background: transparent !important;
-  }
-  .cd-customer-card .ac-chip {
-    border: 1px solid #94a3b8 !important;
-    padding: 1px 6px !important;
-    border-radius: 999px !important;
-    font-size: 9px !important;
-    background: #ffffff !important;
-  }
-  .cd-customer-card .ac-chip-green {
-    border-color: #166534 !important;
-    color: #14532d !important;
-    background: #f0fdf4 !important;
-  }
-  .cd-customer-card .ac-chip-blue {
-    border-color: #0369a1 !important;
-    color: #0c4a6e !important;
-    background: #f0f9ff !important;
-  }
-  .cd-customer-card .ac-chip-amber {
-    border-color: #b45309 !important;
-    color: #78350f !important;
-    background: #fffbeb !important;
-  }
-  .cd-customer-card .ac-chip-pink {
-    border-color: #be123c !important;
-    color: #881337 !important;
-    background: #fff1f2 !important;
-  }
-  .cd-day-note {
-    background: #fefce8 !important;
-    border: 1px solid #eab308 !important;
-    color: #1c1917 !important;
-    break-inside: avoid !important;
-    font-size: 10.5px !important;
-    margin-top: 6px !important;
-  }
-  .cd-day-note small,
-  .cd-day-note-print {
-    color: #1c1917 !important;
   }
 }
