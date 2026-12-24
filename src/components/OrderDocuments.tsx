@@ -229,17 +229,18 @@ export function OrderDocumentsModal({
               </tr>
             </thead>
             <tbody>
-              {groupedByDate.map(([dateKey, dateLines]) => {
+              {groupedByDate.map(([dateKey, dateLines], dateIdx) => {
                 const dateQty = dateLines.reduce((s, l) => s + l.quantity, 0);
                 const datePayable = dateLines
                   .filter(l => !l.isComplimentary)
                   .reduce((s, l) => s + (unitPriceCents(l) * l.quantity) / 100, 0);
                 const colSpan = view === "invoice" ? 6 : 4;
+                const partBadge = groupedByDate.length > 1 ? `Part ${dateIdx + 1}/${groupedByDate.length} · ` : "";
                 return (
                   <FragmentGroup key={dateKey}>
                     <tr style={{ background: "#14532d", color: "#fff" }}>
                       <td colSpan={colSpan} style={{ padding: "7px 10px", fontWeight: 700, fontSize: "0.84rem" }}>
-                        📅 {bn ? `ডেলিভারির তারিখ: ${dateKey}` : `Lieferdatum: ${dateKey}`}
+                        📅 {partBadge}{bn ? `ডেলিভারির তারিখ: ${dateKey}` : `Lieferdatum: ${dateKey}`}
                         <span style={{ marginLeft: 12, fontWeight: 500, opacity: 0.9 }}>
                           ({dateLines.length} {bn ? "আইটেম" : "Pos."} · {bn ? "মোট পরিমাণ:" : "Menge:"} {dateQty})
                         </span>

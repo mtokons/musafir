@@ -14,6 +14,7 @@ interface CustomerDayBucket {
   phone: string;
   address: string;
   orderCodes: string[];
+  partLabels: string[];
   orders: CommunityOrder[];
   lines: CartLine[];
   totalAmount: number;
@@ -60,11 +61,16 @@ export function DayWiseCustomerDelivery({
         linesByDate.set(dk, arr);
       }
 
+      const sortedOrderDates = [...linesByDate.keys()].sort((a, b) => a.localeCompare(b));
+      const totalParts = sortedOrderDates.length;
+
       for (const [dk, dateLines] of linesByDate.entries()) {
         const dayMap = map.get(dk) ?? new Map<string, CustomerDayBucket>();
         const custKey = `${order.buyerName.trim().toLowerCase()}|${(order.buyerPhone || "").trim()}`;
         const existing = dayMap.get(custKey);
         const dateQty = dateLines.reduce((s, l) => s + l.quantity, 0);
+        const partNumber = sortedOrderDates.indexOf(dk) + 1;
+        const partLabel = totalParts > 1 ? `${order.code} · Part ${partNumber}/${totalParts}` : "";
 
         if (existing) {
           if (!existing.orderCodes.includes(order.code)) {
@@ -72,6 +78,7 @@ export function DayWiseCustomerDelivery({
             existing.orders.push(order);
             existing.totalAmount += order.total;
           }
+          if (partLabel && !existing.partLabels.includes(partLabel)) existing.partLabels.push(partLabel);
           existing.lines.push(...dateLines);
           existing.totalQty += dateQty;
           if (!existing.paymentStatuses.includes(order.payment)) existing.paymentStatuses.push(order.payment);
@@ -85,6 +92,7 @@ export function DayWiseCustomerDelivery({
             phone: order.buyerPhone || "—",
             address: order.buyerAddress || "",
             orderCodes: [order.code],
+            partLabels: partLabel ? [partLabel] : [],
             orders: [order],
             lines: [...dateLines],
             totalAmount: order.total,
@@ -194,6 +202,9 @@ export function DayWiseCustomerDelivery({
                           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
                             {cust.orderCodes.map(code => (
                               <span key={code} className="ac-chip ac-chip-blue">{code}</span>
+                            ))}
+                            {cust.partLabels.map(label => (
+                              <span key={label} className="ac-chip ac-chip-green">{label}</span>
                             ))}
                             {cust.fulfilments.map(f => (
                               <span key={f} className="ac-chip ac-chip-amber">{f}</span>
