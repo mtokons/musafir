@@ -362,7 +362,7 @@ export function DayWiseCustomerDelivery({
                   />
                   <div>
                     <h2 style={{ fontSize: "1.1rem" }}>{bn ? "মুসাফির ক্যাফে, হামবুর্গ" : "Musafir Cafe, Hamburg"}</h2>
-                    <p>{bn ? "দিনভিত্তিক গ্রাহক ডেলিভারি ও প্যাকিং তালিকা · WhatsApp: +4916096887026" : "Day-Wise Customer Delivery & Packing Sheet · WhatsApp: +4916096887026"}</p>
+                    <p>{bn ? "দিনভিত্তিক গ্রাহক ডেলিভারি ও প্যাকিং তালিকা" : "Day-Wise Customer Delivery & Packing Sheet"}</p>
                   </div>
                 </div>
                 <div style={{ textAlign: "right", fontSize: "0.78rem", color: "#57534e" }}>

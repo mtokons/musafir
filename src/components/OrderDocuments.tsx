@@ -25,9 +25,11 @@ export function OrderDocumentsModal({
   const [view, setView] = useState<"delivery" | "invoice">("invoice");
   const [discountType, setDiscountType] = useState<"percent" | "fixed">(liveOrder.discountType ?? "percent");
   const [discountValue, setDiscountValue] = useState(String(liveOrder.discountValue ?? 0));
-  const [whatsappNumber, setWhatsappNumber] = useState(() =>
-    typeof window !== "undefined" ? (localStorage.getItem("musafir-club-whatsapp") || "+4916096887026") : "+4916096887026"
-  );
+  const [whatsappNumber, setWhatsappNumber] = useState(() => {
+    if (typeof window === "undefined") return "";
+    const saved = localStorage.getItem("musafir-club-whatsapp") || "";
+    return saved.includes("4916096887026") ? "" : saved;
+  });
   const [saving, setSaving] = useState(false);
 
   const updateWhatsapp = (value: string) => {
