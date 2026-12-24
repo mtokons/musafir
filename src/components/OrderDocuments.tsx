@@ -5,7 +5,8 @@ import { FileText, Printer, Truck, X } from "lucide-react";
 import { useApp } from "../context";
 import { cartTotalCents, unitPriceCents } from "../lib/pricing";
 import { formatRequestedFor } from "../lib/order-fulfilment";
-import type { CommunityOrder } from "../types";
+import { buildComplimentaryLines, complimentaryDiscountCents } from "../lib/package-bundles";
+import type { CartLine, CommunityOrder } from "../types";
 
 const euro = (value: number) => `€${value.toFixed(2)}`;
 
@@ -32,10 +33,49 @@ export function OrderDocumentsModal({
     if (typeof window !== "undefined") localStorage.setItem("musafir-club-whatsapp", value);
   };
 
+  // Auto-expand complimentary Bhuna package lines on existing orders that don't already store them
+  const hasStoredComplimentary = liveOrder.items.some(line => line.isComplimentary);
+  const displayItems: CartLine[] = [];
+  for (const line of liveOrder.items) {
+    displayItems.push(line);
+    if (!hasStoredComplimentary && !line.isComplimentary) {
+      displayItems.push(...buildComplimentaryLines(line));
+    }
+  }
+
+  // Aggregate total deliverable count (included + additional) so the preparer sees exact totals
+  const rutiIncluded = displayItems
+    .filter(l => l.isComplimentary && /ruti|রুটি/.test(`${l.dish.id} ${l.dish.title.bn}`.toLowerCase()))
+    .reduce((s, l) => s + l.quantity, 0);
+  const rutiAdditional = displayItems
+    .filter(l => !l.isComplimentary && /ruti|রুটি/.test(`${l.dish.id} ${l.dish.title.bn}`.toLowerCase()))
+    .reduce((s, l) => s + l.quantity, 0);
+  const plateIncluded = displayItems
+    .filter(l => l.isComplimentary && /plate|প্লেট/.test(`${l.dish.id} ${l.dish.title.bn}`.toLowerCase()))
+    .reduce((s, l) => s + l.quantity, 0);
+  const plateAdditional = displayItems
+    .filter(l => !l.isComplimentary && /plate|প্লেট/.test(`${l.dish.id} ${l.dish.title.bn}`.toLowerCase()))
+    .reduce((s, l) => s + l.quantity, 0);
+  const glassIncluded = displayItems
+    .filter(l => l.isComplimentary && /glass|গ্লাস/.test(`${l.dish.id} ${l.dish.title.bn}`.toLowerCase()))
+    .reduce((s, l) => s + l.quantity, 0);
+  const glassAdditional = displayItems
+    .filter(l => !l.isComplimentary && /glass|গ্লাস/.test(`${l.dish.id} ${l.dish.title.bn}`.toLowerCase()))
+    .reduce((s, l) => s + l.quantity, 0);
+  const saladIncluded = displayItems
+    .filter(l => l.isComplimentary && /salad|সালাদ/.test(`${l.dish.id} ${l.dish.title.bn}`.toLowerCase()))
+    .reduce((s, l) => s + l.quantity, 0);
+  const saladAdditional = displayItems
+    .filter(l => !l.isComplimentary && /salad|সালাদ/.test(`${l.dish.id} ${l.dish.title.bn}`.toLowerCase()))
+    .reduce((s, l) => s + l.quantity, 0);
+  const hasBundleSummary = rutiIncluded > 0 || plateIncluded > 0 || glassIncluded > 0 || saladIncluded > 0;
+
   const subtotal = liveOrder.subtotal ?? cartTotalCents(liveOrder.items) / 100;
-  const packageDiscount = liveOrder.packageDiscountAmount ?? 0;
+  const packageDiscount = (liveOrder.packageDiscountAmount ?? 0) > 0
+    ? (liveOrder.packageDiscountAmount ?? 0)
+    : complimentaryDiscountCents(displayItems) / 100;
   const discountAmount = liveOrder.discountAmount ?? Math.max(0, subtotal - liveOrder.total);
-  const totalQty = liveOrder.items.reduce((sum, line) => sum + line.quantity, 0);
+  const totalQty = displayItems.reduce((sum, line) => sum + line.quantity, 0);
 
   async function saveDiscount() {
     setSaving(true);
@@ -175,7 +215,7 @@ export function OrderDocumentsModal({
               </tr>
             </thead>
             <tbody>
-              {liveOrder.items.map((line, index) => {
+              {displayItems.map((line, index) => {
                 const unit = unitPriceCents(line) / 100;
                 const rowDate = line.deliveryDate || (liveOrder.requestedFor || liveOrder.date).slice(0, 10);
                 return (
@@ -183,11 +223,15 @@ export function OrderDocumentsModal({
                     <td>{index + 1}</td>
                     <td>
                       <b>{line.dish.title[locale]}</b>
-                      {line.isComplimentary && (
+                      {line.isComplimentary ? (
                         <small style={{ display: "inline-block", marginLeft: 6, color: "#166534", fontWeight: 700 }}>
-                          ({bn ? "ফ্রি প্যাকেজ" : "Gratis-Paket"})
+                          ({bn ? "প্যাকেজে অন্তর্ভুক্ত · ফ্রি" : "Im Paket inklusive"})
                         </small>
-                      )}
+                      ) : line.dish.id.startsWith("additional-") ? (
+                        <small style={{ display: "inline-block", marginLeft: 6, color: "#92400e", fontWeight: 600 }}>
+                          ({bn ? "অতিরিক্ত অর্ডার" : "Zusätzlich bestellt"})
+                        </small>
+                      ) : null}
                       {line.variant && <small style={{ display: "block" }}>{line.variant.name[locale]}</small>}
                       {line.addons.length > 0 && (
                         <small style={{ display: "block" }}>
@@ -213,6 +257,48 @@ export function OrderDocumentsModal({
               })}
             </tbody>
           </table>
+
+          {hasBundleSummary && (
+            <div style={{ marginTop: 14, padding: 12, borderRadius: 10, background: "#f0fdf4", border: "1px solid #bbf7d0", fontSize: "0.86rem" }}>
+              <b style={{ display: "block", color: "#14532d", marginBottom: 6 }}>
+                {bn ? "মোট ডেলিভারি সারাংশ (প্যাকেজে ফ্রি + অতিরিক্ত অর্ডার):" : "Gesamtlieferung (Inklusive + Zusätzlich bestellt):"}
+              </b>
+              <div style={{ display: "grid", gap: 4, gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))" }}>
+                {rutiIncluded + rutiAdditional > 0 && (
+                  <span>
+                    • {bn ? "রুটি (Ruti):" : "Ruti:"} <b>{rutiIncluded + rutiAdditional} pcs</b>
+                    <small style={{ color: "#166534", marginLeft: 4 }}>
+                      ({rutiIncluded} {bn ? "ফ্রি" : "inkl."}{rutiAdditional > 0 ? ` + ${rutiAdditional} ${bn ? "অতিরিক্ত" : "extra"}` : ""})
+                    </small>
+                  </span>
+                )}
+                {plateIncluded + plateAdditional > 0 && (
+                  <span>
+                    • {bn ? "ওয়ান-টাইম প্লেট:" : "Einwegteller:"} <b>{plateIncluded + plateAdditional} pcs</b>
+                    <small style={{ color: "#166534", marginLeft: 4 }}>
+                      ({plateIncluded} {bn ? "ফ্রি" : "inkl."}{plateAdditional > 0 ? ` + ${plateAdditional} ${bn ? "অতিরিক্ত" : "extra"}` : ""})
+                    </small>
+                  </span>
+                )}
+                {glassIncluded + glassAdditional > 0 && (
+                  <span>
+                    • {bn ? "ওয়ান-টাইম গ্লাস:" : "Einwegbecher:"} <b>{glassIncluded + glassAdditional} pcs</b>
+                    <small style={{ color: "#166534", marginLeft: 4 }}>
+                      ({glassIncluded} {bn ? "ফ্রি" : "inkl."}{glassAdditional > 0 ? ` + ${glassAdditional} ${bn ? "অতিরিক্ত" : "extra"}` : ""})
+                    </small>
+                  </span>
+                )}
+                {saladIncluded + saladAdditional > 0 && (
+                  <span>
+                    • {bn ? "সালাদ (৪ জনের প্যাক):" : "Salat:"} <b>{saladIncluded + saladAdditional}</b>
+                    <small style={{ color: "#166534", marginLeft: 4 }}>
+                      ({saladIncluded} {bn ? "ফ্রি" : "inkl."}{saladAdditional > 0 ? ` + ${saladAdditional} ${bn ? "অতিরিক্ত" : "extra"}` : ""})
+                    </small>
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
 
           {liveOrder.note && (
             <div className="doc-note">
