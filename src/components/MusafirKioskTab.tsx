@@ -574,7 +574,8 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
   const paypalLink = payConfig.paypalTag.trim()
     ? `https://www.paypal.com/paypalme/${payConfig.paypalTag.trim().replace(/^@/, "")}/${amountEuroStr}EUR`
     : "";
-  const sepaQrData = buildEpcSepaPayload(payConfig.beneficiary, payConfig.iban, payConfig.bic, amountEuroStr, "Musafir Kiosk");
+  const currentBillRef = `MK-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${String(orders.length + 1).padStart(4, "0")}`;
+  const sepaQrData = buildEpcSepaPayload(payConfig.beneficiary, payConfig.iban, payConfig.bic, amountEuroStr, currentBillRef);
   const outstandingTotal = members.reduce((s, m) => s + m.outstandingCents, 0);
   const expenseTotal = expenses.reduce((s, e) => s + e.amountCents, 0);
   const selectedCreditMember = members.find(m => m.id === cMemberId) ?? members[0];
@@ -661,7 +662,7 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
             </div>
 
             <div style={{ padding: "12px 16px", borderBottom: "1px solid rgba(28,25,23,0.12)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <b style={{ fontSize: "1.05rem" }}># {lastOrder?.orderNumber ?? `MK-${String(orders.length + 1).padStart(4, "0")}`}</b>
+              <b style={{ fontSize: "1.05rem" }}># {lastOrder?.orderNumber ?? currentBillRef}</b>
               <button
                 type="button"
                 onClick={() => { setCart([]); setLastOrder(null); setErr(""); }}
@@ -951,6 +952,10 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
                       )}
                     </div>
                     <div style={{ textAlign: "left", background: "#fff", border: "1px solid #e2e8f0", borderRadius: 8, padding: "8px 10px", fontSize: "0.74rem", display: "grid", gap: 3 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, background: "#f0fdf4", padding: "3px 6px", borderRadius: 5 }}>
+                        <span><b>Reference (Bill #):</b> {currentBillRef}</span>
+                        <button type="button" onClick={() => { void navigator.clipboard.writeText(currentBillRef); notify("Reference copied"); }} style={{ fontSize: "0.68rem", padding: "2px 6px", borderRadius: 4, border: "1px solid #86efac", background: "#fff", cursor: "pointer" }}>Copy</button>
+                      </div>
                       <div><b>Beneficiary:</b> {payConfig.beneficiary}</div>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
                         <span><b>IBAN:</b> {payConfig.iban}</span>
@@ -977,6 +982,10 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
                     <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 8, background: "#fff", border: "1px solid #e2e8f0", borderRadius: 8, padding: "6px 10px" }}>
                       <b>{payConfig.paypalEmail}</b>
                       <button type="button" onClick={() => { void navigator.clipboard.writeText(payConfig.paypalEmail); notify("PayPal email copied"); }} style={{ fontSize: "0.7rem", padding: "2px 7px", borderRadius: 4, border: "1px solid #cbd5e1", background: "#f8fafc", cursor: "pointer" }}>Copy</button>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 8, background: "#f0fdf4", border: "1px solid #86efac", borderRadius: 8, padding: "5px 10px", fontSize: "0.76rem" }}>
+                      <span><b>Reference (Bill #):</b> {currentBillRef}</span>
+                      <button type="button" onClick={() => { void navigator.clipboard.writeText(currentBillRef); notify("Reference copied"); }} style={{ fontSize: "0.7rem", padding: "2px 7px", borderRadius: 4, border: "1px solid #86efac", background: "#fff", cursor: "pointer" }}>Copy</button>
                     </div>
                     <small>{bn ? `পরিমাণ: €${amountEuroStr} (Friends & Family নির্বাচন করুন)` : `Amount: €${amountEuroStr} (Select Friends & Family)`}</small>
                     {paypalLink && (
