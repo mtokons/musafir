@@ -80,10 +80,11 @@ interface KioskProduct {
 interface KioskMember {
   id: string;
   memberCode: string;
-  secretCode: string; // Private PIN/code known only to the member (changeable in profile)
+  secretCode: string; // Random 6-digit PIN known only to the member (changeable in profile)
   fullName: string;
   phone: string;
   email?: string;
+  depositCents?: number; // Deposit paid; if 0/none, max due is strictly €50.00
   status: "ACTIVE" | "PENDING" | "SUSPENDED";
   creditEnabled: boolean;
   creditLimitCents: number;
@@ -220,6 +221,7 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
   const [mName, setMName] = useState("");
   const [mPhone, setMPhone] = useState("");
   const [mEmail, setMEmail] = useState("");
+  const [mDepositEuro, setMDepositEuro] = useState("0");
   const [mPrivacy, setMPrivacy] = useState(true);
   const [pinDraft, setPinDraft] = useState<Record<string, string>>({});
 
@@ -346,9 +348,18 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
     const isDeferred = paymentMethod === "PAY_LATER" || paymentMethod === "MEMBER_CODE";
     if (paymentMethod === "MEMBER_CODE") {
       const code = enteredSecretCode.trim();
-      if (!code) { setErr("Enter the member's secret Member Code."); return; }
+      if (!code) { setErr("Enter the member's 6-digit Member Code PIN."); return; }
       member = members.find(m => m.secretCode && m.secretCode.toLowerCase() === code.toLowerCase() && m.status === "ACTIVE");
-      if (!member) { setErr("Invalid or inactive Member Code."); return; }
+      if (!member) { setErr("Invalid or inactive 6-digit Member Code."); return; }
+      const effectiveLimitCents = Math.max(5000, member.depositCents ?? 0, member.creditLimitCents);
+      if (member.outstandingCents + totalCents > effectiveLimitCents) {
+        setErr(
+          bn
+            ? `বাকি সীমা অতিক্রম করেছে! সর্বোচ্চ বাকি সীমা ${formatEuroFromCents(effectiveLimitCents)}।`
+            : `Credit limit exceeded! Max allowed due is ${formatEuroFromCents(effectiveLimitCents)}.`,
+        );
+        return;
+      }
     } else if (paymentMethod === "PAY_LATER") {
       if (!online) { setErr("Pay Later is disabled while offline."); return; }
       member = members.find(m => m.id === memberId);
@@ -506,8 +517,14 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
 
   const addKioskMember = (e: FormEvent) => {
     e.preventDefault();
+    if (!isManager) {
+      notify(bn ? "শুধুমাত্র অ্যাডমিন ক্লাব সদস্য তৈরি করতে পারবেন।" : "Only Admin can create Club Members.");
+      return;
+    }
     if (!mPrivacy) return;
-    const autoPin = String(Math.floor(1000 + Math.random() * 9000));
+    const autoPin = String(Math.floor(100000 + Math.random() * 900000)); // Random 6-digit PIN
+    const depositCents = Math.max(0, Math.round((Number(mDepositEuro) || 0) * 100));
+    const creditLimitCents = depositCents > 5000 ? depositCents : 5000; // Max €50 due if no larger deposit
     const member: KioskMember = {
       id: `km-${Date.now()}`,
       memberCode: `MC-${String(members.length + 1).padStart(4, "0")}`,
@@ -515,29 +532,30 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
       fullName: mName.trim(),
       phone: mPhone.trim(),
       email: mEmail.trim() || undefined,
+      depositCents,
       status: "ACTIVE",
       creditEnabled: true,
-      creditLimitCents: 5000,
+      creditLimitCents,
       outstandingCents: 0,
       registeredAt: new Date().toISOString(),
     };
     save("musafir-kiosk-members", [member, ...members], setMembers);
-    log("MEMBER_REGISTERED", `${member.memberCode} — ${member.fullName}`);
-    setMName(""); setMPhone(""); setMEmail("");
+    log("MEMBER_REGISTERED", `${member.memberCode} — ${member.fullName} (6-digit PIN, deposit ${formatEuroFromCents(depositCents)}, limit ${formatEuroFromCents(creditLimitCents)})`);
+    setMName(""); setMPhone(""); setMEmail(""); setMDepositEuro("0");
     setCMemberId(member.id);
     notify(`${member.fullName} → ${member.memberCode} (PIN: ${autoPin})`);
   };
 
   const updateMemberSecretCode = (memberIdToUpdate: string, newCode: string) => {
     const trimmed = newCode.trim();
-    if (trimmed.length < 4) {
-      notify(bn ? "কোড অন্তত ৪ অক্ষরের হতে হবে।" : "Member code must be at least 4 characters.");
+    if (!/^\d{6}$/.test(trimmed)) {
+      notify(bn ? "কোড অবশ্যই ৬ সংখ্যার হতে হবে।" : "Member Code PIN must be exactly 6 digits.");
       return;
     }
     save("musafir-kiosk-members", members.map(m => (m.id === memberIdToUpdate ? { ...m, secretCode: trimmed } : m)), setMembers);
     setPinDraft(prev => ({ ...prev, [memberIdToUpdate]: "" }));
     log("MEMBER_CODE_CHANGED", `${memberIdToUpdate}`);
-    notify(bn ? "মেম্বার কোড আপডেট হয়েছে।" : "Member code updated.");
+    notify(bn ? "৬ সংখ্যার মেম্বার কোড আপডেট হয়েছে।" : "6-digit Member Code updated.");
   };
 
   const sendOrderEmail = (o: KioskOrder) => {
@@ -997,13 +1015,22 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
                 )}
 
                 {paymentMethod === "MEMBER_CODE" && (
-                  <input
-                    type="password"
-                    value={enteredSecretCode}
-                    onChange={e => setEnteredSecretCode(e.target.value)}
-                    placeholder={bn ? "সদস্যের গোপন কোড / PIN লিখুন" : "Enter secret Member Code / PIN"}
-                    style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid #86efac", fontSize: "0.95rem" }}
-                  />
+                  <div style={{ background: "#fefce8", border: "2px solid #eab308", borderRadius: 12, padding: 12, display: "grid", gap: 8 }}>
+                    <b style={{ color: "#854d0e", fontSize: "0.84rem" }}>
+                      ⭐ {bn
+                        ? "অ্যাডমিন অনুমোদিত ক্লাব সদস্য: এখন টাকা না দিয়ে আপনার ৬ সংখ্যার ID কোড/PIN দিয়ে পেমেন্ট করুন! (ডিপোজিট না থাকলে সর্বোচ্চ €50.00 বাকি)"
+                        : "Club Members: Use your Admin-issued 6-digit Member Code PIN instead of paying now! (Max €50.00 due without deposit)"}
+                    </b>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={enteredSecretCode}
+                      onChange={e => setEnteredSecretCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                      placeholder={bn ? "৬ সংখ্যার মেম্বার PIN লিখুন" : "Enter 6-digit Member Code PIN"}
+                      style={{ padding: "10px 12px", borderRadius: 10, border: "2px solid #eab308", fontSize: "1.1rem", letterSpacing: "0.25em", textAlign: "center", fontWeight: 700, background: "#fff" }}
+                    />
+                  </div>
                 )}
 
                 {paymentMethod === "PAY_LATER" && (
@@ -1077,20 +1104,29 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
         </section>
       )}
 
-      {/* CLUB MEMBERS */}
+      {/* CLUB MEMBERS (Registration is ADMIN-ONLY) */}
       {subTab === "members" && (
         <section className="data-card">
-          <h2>{bn ? "মুসাফির ক্লাব সদস্য ও গোপন মেম্বার কোড" : "Musafir Club Members & Secret Code"}</h2>
+          <h2>{bn ? "মুসাফির ক্লাব সদস্য ও ৬ সংখ্যার মেম্বার কোড" : "Musafir Club Members & 6-Digit Code"}</h2>
           <p style={{ fontSize: "0.82rem", color: "#57534e", marginTop: 4 }}>
-            {bn ? "প্রতিটি সদস্যের একটি গোপন মেম্বার কোড থাকে—এটি দিয়ে POS-এ বিল বাকি রাখা যাবে এবং সদস্য চাইলে নিজেই কোড বদলাতে পারবেন।" : "Each member has a private Member Code used to put POS bills on their pending account. Members can change their code here."}
+            {bn
+              ? "শুধুমাত্র অ্যাডমিন নতুন ক্লাব সদস্য তৈরি ও ৬ সংখ্যার PIN দিতে পারবেন। ডিপোজিট না দিলে সর্বোচ্চ €50.00 পর্যন্ত বাকি রাখা যাবে।"
+              : "Only Admin can create Club Members and issue a random 6-digit PIN. Without a deposit, maximum allowed due is €50.00."}
           </p>
-          <form onSubmit={addKioskMember} style={{ display: "flex", flexWrap: "wrap", gap: 8, margin: "12px 0" }}>
-            <input required value={mName} onChange={e => setMName(e.target.value)} placeholder="Full Name" />
-            <input required value={mPhone} onChange={e => setMPhone(e.target.value)} placeholder="Phone (+49...)" />
-            <input type="email" value={mEmail} onChange={e => setMEmail(e.target.value)} placeholder="Email (optional)" />
-            <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "0.8rem" }}><input type="checkbox" checked={mPrivacy} onChange={e => setMPrivacy(e.target.checked)} />GDPR Consent *</label>
-            <button type="submit" className="button button-dark"><UserPlus size={14} /> Register</button>
-          </form>
+          {isManager ? (
+            <form onSubmit={addKioskMember} style={{ display: "flex", flexWrap: "wrap", gap: 8, margin: "12px 0", background: "#f0fdf4", padding: 12, borderRadius: 12, border: "1px solid #bbf7d0" }}>
+              <input required value={mName} onChange={e => setMName(e.target.value)} placeholder="Full Name" />
+              <input required value={mPhone} onChange={e => setMPhone(e.target.value)} placeholder="Phone (+49...)" />
+              <input type="email" value={mEmail} onChange={e => setMEmail(e.target.value)} placeholder="Email (optional)" />
+              <input type="number" min="0" step="5" value={mDepositEuro} onChange={e => setMDepositEuro(e.target.value)} placeholder="Deposit (€)" style={{ width: 110 }} />
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "0.8rem" }}><input type="checkbox" checked={mPrivacy} onChange={e => setMPrivacy(e.target.checked)} />GDPR Consent *</label>
+              <button type="submit" className="button button-dark"><UserPlus size={14} /> Create Member (6-digit PIN)</button>
+            </form>
+          ) : (
+            <div style={{ margin: "12px 0", padding: "10px 12px", borderRadius: 10, background: "#fefce8", border: "1px solid #fde047", fontSize: "0.82rem", color: "#854d0e" }}>
+              {bn ? "নতুন ক্লাব সদস্য নিবন্ধনের জন্য অ্যাডমিনের সাথে যোগাযোগ করুন।" : "Club member registration is managed in the Admin Portal only."}
+            </div>
+          )}
           {members.length === 0 ? <p className="data-empty">No club members registered yet.</p> : members.map(m => {
             const isOwnProfile = Boolean(user?.email && m.email && user.email.toLowerCase() === m.email.toLowerCase());
             const canSeeCode = isManager || isOwnProfile;
@@ -1098,20 +1134,24 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
               <div key={m.id} style={{ display: "grid", gap: 6, padding: "10px 0", borderBottom: "1px solid #f5f5f4", fontSize: "0.86rem" }}>
                 <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8 }}>
                   <span><b>{m.memberCode}</b> — {m.fullName} ({m.phone})</span>
-                  <span>{m.creditEnabled ? `Limit ${formatEuroFromCents(m.creditLimitCents)}` : "Credit off"} · Due: <b style={{ color: "#b45309" }}>{formatEuroFromCents(m.outstandingCents)}</b></span>
+                  <span>
+                    Deposit: <b>{formatEuroFromCents(m.depositCents ?? 0)}</b> · Limit: <b>{formatEuroFromCents(m.creditLimitCents)}</b> · Due: <b style={{ color: "#b45309" }}>{formatEuroFromCents(m.outstandingCents)}</b>
+                  </span>
                 </div>
                 {canSeeCode && (
                   <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, background: "#faf8f5", padding: "6px 10px", borderRadius: 8 }}>
-                    <span style={{ fontSize: "0.78rem" }}><KeyRound size={12} style={{ display: "inline", marginRight: 4 }} />Secret Code: <b>{m.secretCode || "—"}</b></span>
+                    <span style={{ fontSize: "0.78rem" }}><KeyRound size={12} style={{ display: "inline", marginRight: 4 }} />6-Digit PIN: <b style={{ letterSpacing: "0.15em" }}>{m.secretCode || "—"}</b></span>
                     <input
                       type="text"
+                      inputMode="numeric"
+                      maxLength={6}
                       value={pinDraft[m.id] ?? ""}
-                      onChange={e => setPinDraft(prev => ({ ...prev, [m.id]: e.target.value }))}
-                      placeholder="New code (min 4)"
+                      onChange={e => setPinDraft(prev => ({ ...prev, [m.id]: e.target.value.replace(/\D/g, "").slice(0, 6) }))}
+                      placeholder="New 6-digit PIN"
                       style={{ width: 140, padding: "4px 8px", borderRadius: 6, border: "1px solid #d6d3d1", fontSize: "0.78rem" }}
                     />
                     <button type="button" className="button admin-secondary" style={{ padding: "4px 10px", fontSize: "0.75rem" }} onClick={() => updateMemberSecretCode(m.id, pinDraft[m.id] ?? "")}>
-                      Change Code
+                      Change PIN
                     </button>
                   </div>
                 )}
