@@ -672,13 +672,38 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
 
   const handleProofUpload = (file: File | undefined) => {
     if (!file) return;
-    if (file.size > 1_500_000) {
-      setErr(bn ? "ছবিটি খুব বড় (সর্বোচ্চ ১.৫ MB)।" : "Image too large (max 1.5 MB).");
-      return;
-    }
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === "string") setProofImage(reader.result);
+      if (typeof reader.result !== "string") return;
+      const img = new Image();
+      img.onload = () => {
+        const MAX_DIM = 1000;
+        const scale = Math.min(1, MAX_DIM / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          setErr(bn ? "ছবিটি প্রসেস করা যায়নি।" : "Could not process image.");
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        let quality = 0.78;
+        let dataUrl = canvas.toDataURL("image/jpeg", quality);
+        while (dataUrl.length > 700_000 && quality > 0.35) {
+          quality -= 0.12;
+          dataUrl = canvas.toDataURL("image/jpeg", quality);
+        }
+        if (dataUrl.length > 900_000) {
+          setErr(bn ? "ছবিটি কম্প্রেস করার পরও বড়। দয়া করে ছোট স্ক্রিনশট দিন।" : "Screenshot is still too large after compression. Please choose a smaller image.");
+          return;
+        }
+        setErr("");
+        setProofImage(dataUrl);
+        notify(bn ? "✓ স্ক্রিনশট কম্প্রেস করে যুক্ত হয়েছে।" : "✓ Screenshot compressed & attached.");
+      };
+      img.onerror = () => setErr(bn ? "অবৈধ ছবি ফাইল।" : "Invalid image file.");
+      img.src = reader.result;
     };
     reader.readAsDataURL(file);
   };
