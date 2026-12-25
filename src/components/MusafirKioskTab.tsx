@@ -13,7 +13,30 @@ import { printKioskReceipt } from "../lib/kiosk-receipt";
 import { deduplicateByIdempotencyKey } from "../lib/kiosk-offline-db";
 
 type KioskSubTab = "pos" | "dashboard" | "products" | "members" | "credit" | "events" | "reports" | "audit";
-type PayMethod = "CASH" | "CARD" | "N26" | "PAYPAL_FF" | "PAY_LATER" | "MEMBER_CODE";
+type PayMethod = "CASH" | "CARD" | "REVOLUT" | "PAYPAL_FF" | "PAY_LATER" | "MEMBER_CODE";
+
+interface KioskPayConfig {
+  revolutTag: string;   // e.g. "musafircafe" -> https://revolut.me/musafircafe/12.50
+  paypalTag: string;    // e.g. "musafircafe" -> https://www.paypal.com/paypalme/musafircafe/12.50EUR
+  iban: string;         // Optional SEPA IBAN for EPC GiroCode banking-app QR
+  beneficiary: string;  // Account holder name
+}
+
+function buildEpcSepaPayload(beneficiary: string, iban: string, amountEuro: string, ref: string): string {
+  const cleanIban = iban.replace(/\s+/g, "").toUpperCase();
+  if (!cleanIban || !beneficiary.trim()) return "";
+  return [
+    "BCD", "002", "1", "SCT", "",
+    beneficiary.trim().slice(0, 70),
+    cleanIban,
+    `EUR${amountEuro}`,
+    "", "",
+    ref.slice(0, 35),
+  ].join("\n");
+}
+
+const qrUrl = (data: string) =>
+  `https://api.qrserver.com/v1/create-qr-code/?size=180x180&margin=6&data=${encodeURIComponent(data)}`;
 
 interface KioskProduct {
   id: string;
@@ -153,6 +176,12 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
   const [receiptEmail, setReceiptEmail] = useState("");
   const [lastOrder, setLastOrder] = useState<KioskOrder | null>(null);
   const [err, setErr] = useState("");
+  const [payConfig, setPayConfig] = useState<KioskPayConfig>({
+    revolutTag: "",
+    paypalTag: "",
+    iban: "",
+    beneficiary: "Musafir Cafe Hamburg",
+  });
 
   // Add / Edit Product state
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
@@ -193,6 +222,7 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
     setOrders(loadLS("musafir-kiosk-orders", []));
     setExpenses(loadLS("musafir-kiosk-expenses", []));
     setAuditLogs(loadLS("musafir-kiosk-audit", []));
+    setPayConfig(loadLS("musafir-kiosk-pay-config", { revolutTag: "", paypalTag: "", iban: "", beneficiary: "Musafir Cafe Hamburg" }));
   }, []);
 
   const save = <T,>(key: string, val: T, setter: (v: T) => void) => {
@@ -426,8 +456,16 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
   const activeTotalSales = orders.reduce((s, o) => s + o.totalCents, 0);
   const cashSales = orders.filter(o => o.paymentMethod === "CASH").reduce((s, o) => s + o.totalCents, 0);
   const cardSales = orders.filter(o => o.paymentMethod === "CARD").reduce((s, o) => s + o.totalCents, 0);
-  const cashlessTransferSales = orders.filter(o => o.paymentMethod === "N26" || o.paymentMethod === "PAYPAL_FF").reduce((s, o) => s + o.totalCents, 0);
+  const cashlessTransferSales = orders.filter(o => o.paymentMethod === "REVOLUT" || o.paymentMethod === "PAYPAL_FF").reduce((s, o) => s + o.totalCents, 0);
   const payLaterSales = orders.filter(o => o.paymentMethod === "PAY_LATER" || o.paymentMethod === "MEMBER_CODE").reduce((s, o) => s + o.totalCents, 0);
+  const amountEuroStr = (totalCents / 100).toFixed(2);
+  const revolutLink = payConfig.revolutTag.trim()
+    ? `https://revolut.me/${payConfig.revolutTag.trim().replace(/^@/, "")}/${amountEuroStr}`
+    : "";
+  const paypalLink = payConfig.paypalTag.trim()
+    ? `https://www.paypal.com/paypalme/${payConfig.paypalTag.trim().replace(/^@/, "")}/${amountEuroStr}EUR`
+    : "";
+  const sepaQrData = buildEpcSepaPayload(payConfig.beneficiary, payConfig.iban, amountEuroStr, "Musafir Kiosk");
   const outstandingTotal = members.reduce((s, m) => s + m.outstandingCents, 0);
   const expenseTotal = expenses.reduce((s, e) => s + e.amountCents, 0);
   const selectedCreditMember = members.find(m => m.id === cMemberId) ?? members[0];
@@ -557,7 +595,7 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
               {([
                 { id: "CASH", label: "Cash", icon: Banknote },
                 { id: "CARD", label: "Card", icon: CreditCard },
-                { id: "N26", label: "N26 Bank", icon: Building2 },
+                { id: "REVOLUT", label: "Revolut", icon: Building2 },
                 { id: "PAYPAL_FF", label: "PayPal (F&F)", icon: Send },
                 { id: "MEMBER_CODE", label: "Member Code", icon: KeyRound },
                 { id: "PAY_LATER", label: "Pay Later", icon: UserCheck },
@@ -574,17 +612,49 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
               ))}
             </div>
 
-            {paymentMethod === "N26" && (
-              <div style={{ background: "#f0f9ff", border: "1px solid #bae6fd", borderRadius: 10, padding: 10, fontSize: "0.76rem", color: "#0c4a6e" }}>
-                <b>{bn ? "N26 ব্যাংক ট্রান্সফার (ক্যাশলেস):" : "N26 Bank Transfer (Cashless):"}</b>{" "}
-                {bn ? "গ্রাহক N26-এ পেমেন্ট সম্পন্ন করার পর অর্ডার নিশ্চিত করুন। (রেফারেন্স নোটে লিখতে পারেন)" : "Confirm once the customer completes the N26 transfer. Optional reference can go in Order Note."}
+            {paymentMethod === "REVOLUT" && (
+              <div style={{ background: "#f0f9ff", border: "1px solid #bae6fd", borderRadius: 12, padding: 12, fontSize: "0.76rem", color: "#0c4a6e", display: "grid", gap: 8, textAlign: "center" }}>
+                <b>{bn ? "Revolut / ব্যাংক অ্যাপ পেমেন্ট (QR স্ক্যান করুন):" : "Revolut / Banking App Payment (Scan QR):"}</b>
+                {(revolutLink || sepaQrData) ? (
+                  <>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "center" }}>
+                      {revolutLink && (
+                        <div>
+                          <img src={qrUrl(revolutLink)} alt="Revolut QR Code" style={{ width: 140, height: 140, borderRadius: 8, background: "#fff", padding: 4, border: "1px solid #cbd5e1", margin: "0 auto" }} />
+                          <a href={revolutLink} target="_blank" rel="noreferrer" className="button button-dark" style={{ marginTop: 6, fontSize: "0.74rem", padding: "6px 10px" }}>
+                            Open Revolut (€{amountEuroStr})
+                          </a>
+                        </div>
+                      )}
+                      {sepaQrData && (
+                        <div>
+                          <img src={qrUrl(sepaQrData)} alt="SEPA GiroCode QR" style={{ width: 140, height: 140, borderRadius: 8, background: "#fff", padding: 4, border: "1px solid #cbd5e1", margin: "0 auto" }} />
+                          <small style={{ display: "block", marginTop: 4, fontWeight: 600 }}>SEPA Bank App QR</small>
+                        </div>
+                      )}
+                    </div>
+                    <small>{bn ? "QR স্ক্যান করলে পরিমাণ ও বিবরণ অটো বসে যাবে।" : "Scanning prefills the exact amount & bank details automatically."}</small>
+                  </>
+                ) : (
+                  <small>{bn ? "Admin → Sync & Audit ট্যাবে গিয়ে আপনার Revolut @tag বা IBAN সেট করুন।" : "Set your Revolut @tag or IBAN in Admin → Sync & Audit to display your live QR code."}</small>
+                )}
               </div>
             )}
 
             {paymentMethod === "PAYPAL_FF" && (
-              <div style={{ background: "#f0f9ff", border: "1px solid #bae6fd", borderRadius: 10, padding: 10, fontSize: "0.76rem", color: "#0c4a6e" }}>
-                <b>{bn ? "PayPal Friends & Family (প্রাইভেট ক্যাশলেস):" : "PayPal Friends & Family (Private Cashless):"}</b>{" "}
-                {bn ? "প্রাইভেট Friends & Family পেমেন্ট পাওয়ার পর অর্ডার নিশ্চিত করুন।" : "Confirm once the private Friends & Family transfer is received."}
+              <div style={{ background: "#f0f9ff", border: "1px solid #bae6fd", borderRadius: 12, padding: 12, fontSize: "0.76rem", color: "#0c4a6e", display: "grid", gap: 8, textAlign: "center" }}>
+                <b>{bn ? "PayPal Friends & Family (QR স্ক্যান করুন):" : "PayPal Friends & Family (Scan QR):"}</b>
+                {paypalLink ? (
+                  <>
+                    <img src={qrUrl(paypalLink)} alt="PayPal QR Code" style={{ width: 150, height: 150, borderRadius: 8, background: "#fff", padding: 4, border: "1px solid #cbd5e1", margin: "0 auto" }} />
+                    <a href={paypalLink} target="_blank" rel="noreferrer" className="button button-dark" style={{ fontSize: "0.76rem", padding: "7px 12px" }}>
+                      Open PayPal (€{amountEuroStr})
+                    </a>
+                    <small>{bn ? "লিংকে গেলে টাকার পরিমাণ আগে থেকেই লেখা থাকবে।" : "Opening the link prefills the exact EUR amount automatically."}</small>
+                  </>
+                ) : (
+                  <small>{bn ? "Admin → Sync & Audit ট্যাবে গিয়ে আপনার PayPal.Me হ্যান্ডেল সেট করুন।" : "Set your PayPal.Me handle in Admin → Sync & Audit to display your live QR code."}</small>
+                )}
               </div>
             )}
 
@@ -670,7 +740,7 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
           <div className="metric-card"><span>Total Kiosk Sales</span><b>{formatEuroFromCents(activeTotalSales)}</b></div>
           <div className="metric-card"><span>Cash</span><b>{formatEuroFromCents(cashSales)}</b></div>
           <div className="metric-card"><span>Card (External)</span><b>{formatEuroFromCents(cardSales)}</b></div>
-          <div className="metric-card"><span>N26 / PayPal (F&amp;F)</span><b>{formatEuroFromCents(cashlessTransferSales)}</b></div>
+          <div className="metric-card"><span>Revolut / PayPal (F&amp;F)</span><b>{formatEuroFromCents(cashlessTransferSales)}</b></div>
           <div className="metric-card"><span>Pay Later / Member Code</span><b>{formatEuroFromCents(payLaterSales)}</b></div>
           <div className="metric-card"><span>Outstanding Credit</span><b>{formatEuroFromCents(outstandingTotal)}</b></div>
         </div>
@@ -874,9 +944,23 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
         </section>
       )}
 
-      {/* AUDIT & SYNC */}
+      {/* AUDIT & SYNC + QR PAYMENT SETTINGS */}
       {subTab === "audit" && (
-        <section className="data-card" style={{ display: "grid", gap: 10 }}>
+        <section className="data-card" style={{ display: "grid", gap: 14 }}>
+          <div style={{ background: "#faf8f5", border: "1px solid #e7e5e4", borderRadius: 12, padding: 14, display: "grid", gap: 8 }}>
+            <h3 style={{ margin: 0, fontSize: "0.95rem", color: "#14532d" }}>
+              {bn ? "ক্যাশলেস QR পেমেন্ট সেটিংস (Revolut / PayPal / SEPA)" : "Cashless QR Payment Settings (Revolut / PayPal / SEPA)"}
+            </h3>
+            <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))" }}>
+              <input value={payConfig.revolutTag} onChange={e => save("musafir-kiosk-pay-config", { ...payConfig, revolutTag: e.target.value }, setPayConfig)} placeholder="Revolut @tag (e.g. musafircafe)" />
+              <input value={payConfig.paypalTag} onChange={e => save("musafir-kiosk-pay-config", { ...payConfig, paypalTag: e.target.value }, setPayConfig)} placeholder="PayPal.Me handle" />
+              <input value={payConfig.iban} onChange={e => save("musafir-kiosk-pay-config", { ...payConfig, iban: e.target.value }, setPayConfig)} placeholder="SEPA IBAN (optional GiroCode QR)" />
+              <input value={payConfig.beneficiary} onChange={e => save("musafir-kiosk-pay-config", { ...payConfig, beneficiary: e.target.value }, setPayConfig)} placeholder="Account holder name" />
+            </div>
+            <small style={{ color: "#57534e" }}>
+              {bn ? "সংরক্ষিত হলে POS-এ Revolut বা PayPal সিলেক্ট করলেই অটো-অ্যামাউন্টসহ QR কোড দেখাবে।" : "Once entered, POS automatically generates scannable QR codes & app links prefilled with the exact order amount."}
+            </small>
+          </div>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <h2>{bn ? "অডিট লগ ও অফলাইন সিংক" : "Audit Logs & Offline Sync"}</h2>
             <button type="button" className="button button-dark" onClick={() => notify(online ? "All transactions synced." : "Offline mode active.")}>
