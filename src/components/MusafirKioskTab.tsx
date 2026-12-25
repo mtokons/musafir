@@ -67,6 +67,7 @@ interface KioskProduct {
   sku: string;
   name: string;
   category: string;
+  image?: string;
   isWeightBased: boolean;
   pricingStepQty: number;
   purchaseCostCents: number;
@@ -75,6 +76,47 @@ interface KioskProduct {
   stockQty: number;
   lowStockThreshold: number;
   active: boolean;
+}
+
+const KIOSK_IMAGE_OPTIONS = [
+  { label: "Chola Bhuna", value: "/images/kiosk-chola-bhuna.jpg" },
+  { label: "Chicken Biryani", value: "/images/chicken-biryani.jpg" },
+  { label: "Singara", value: "/images/menu/singara.jpg" },
+  { label: "Masala Chai", value: "/images/kiosk-masala-chai.jpg" },
+  { label: "Still Water 0.5L", value: "/images/kiosk-water.jpg" },
+  { label: "Samosa", value: "/images/vegetable-samosa.jpg" },
+  { label: "Dal Puri", value: "/images/dal-puri.jpg" },
+  { label: "Patties", value: "/images/menu/patties.jpg" },
+  { label: "Sandwich", value: "/images/menu/sandwich.jpg" },
+  { label: "Goru Bhuna", value: "/images/menu/goru-bhuna.jpg" },
+  { label: "Murgi Bhuna", value: "/images/menu/murgi-bhuna.jpg" },
+  { label: "Hash Bhuna", value: "/images/menu/hash-bhuna.jpg" },
+  { label: "Beef Tehari", value: "/images/menu/beef-tehari.jpg" },
+  { label: "Chicken Khichuri", value: "/images/menu/chicken-khichuri.jpg" },
+  { label: "Kalo Jam", value: "/images/menu/kalo-jam.jpg" },
+  { label: "Saffron Kheer", value: "/images/saffron-kheer.jpg" },
+];
+
+function resolveKioskImage(p: Pick<KioskProduct, "image" | "name" | "sku" | "category">): string {
+  if (p.image) return p.image;
+  const text = `${p.name} ${p.sku}`.toLowerCase();
+  if (/chola|ছোলা/.test(text)) return "/images/kiosk-chola-bhuna.jpg";
+  if (/biryani|বিরিয়ানি/.test(text)) return "/images/chicken-biryani.jpg";
+  if (/singara|সিঙ্গারা/.test(text)) return "/images/menu/singara.jpg";
+  if (/samosa|সামোসা/.test(text)) return "/images/vegetable-samosa.jpg";
+  if (/chai|tea|চা/.test(text)) return "/images/kiosk-masala-chai.jpg";
+  if (/water|পানি/.test(text)) return "/images/kiosk-water.jpg";
+  if (/patties|প্যাটিস/.test(text)) return "/images/menu/patties.jpg";
+  if (/sandwich|স্যান্ডউইচ/.test(text)) return "/images/menu/sandwich.jpg";
+  if (/tehari|তেহারি/.test(text)) return "/images/menu/beef-tehari.jpg";
+  if (/khichuri|খিচুড়ি/.test(text)) return "/images/menu/chicken-khichuri.jpg";
+  if (/murgi|মুরগি/.test(text)) return "/images/menu/murgi-bhuna.jpg";
+  if (/hash|হাঁস/.test(text)) return "/images/menu/hash-bhuna.jpg";
+  if (/goru|beef|গরু/.test(text)) return "/images/menu/goru-bhuna.jpg";
+  if (/puri|পুরি/.test(text)) return "/images/dal-puri.jpg";
+  if (/kheer|পায়েস/.test(text)) return "/images/saffron-kheer.jpg";
+  if (/jam|মিষ্টি/.test(text)) return "/images/menu/kalo-jam.jpg";
+  return "/images/dal-puri.jpg";
 }
 
 interface KioskMember {
@@ -151,11 +193,11 @@ interface KioskAudit {
 }
 
 const SEED_PRODUCTS: KioskProduct[] = [
-  { id: "kp-chola", sku: "MK-CHOLA-50G", name: "Chola Bhuna", category: "Snacks", isWeightBased: true, pricingStepQty: 50, purchaseCostCents: 45, sellingPriceCents: 100, taxRateBps: 700, stockQty: 5000, lowStockThreshold: 500, active: true },
-  { id: "kp-biryani", sku: "MK-BIRYANI", name: "Chicken Biryani Box", category: "Hot Food", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 450, sellingPriceCents: 850, taxRateBps: 700, stockQty: 30, lowStockThreshold: 8, active: true },
-  { id: "kp-singara", sku: "MK-SINGARA", name: "Crispy Singara", category: "Snacks", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 40, sellingPriceCents: 100, taxRateBps: 700, stockQty: 60, lowStockThreshold: 12, active: true },
-  { id: "kp-chai", sku: "MK-CHAI", name: "Masala Chai", category: "Drinks", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 50, sellingPriceCents: 200, taxRateBps: 1900, stockQty: 80, lowStockThreshold: 15, active: true },
-  { id: "kp-water", sku: "MK-WATER", name: "Still Water 0.5L", category: "Drinks", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 25, sellingPriceCents: 100, taxRateBps: 1900, stockQty: 6, lowStockThreshold: 10, active: true },
+  { id: "kp-chola", sku: "MK-CHOLA-50G", name: "Chola Bhuna", category: "Snacks", image: "/images/kiosk-chola-bhuna.jpg", isWeightBased: true, pricingStepQty: 50, purchaseCostCents: 45, sellingPriceCents: 100, taxRateBps: 700, stockQty: 5000, lowStockThreshold: 500, active: true },
+  { id: "kp-biryani", sku: "MK-BIRYANI", name: "Chicken Biryani Box", category: "Hot Food", image: "/images/chicken-biryani.jpg", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 450, sellingPriceCents: 850, taxRateBps: 700, stockQty: 30, lowStockThreshold: 8, active: true },
+  { id: "kp-singara", sku: "MK-SINGARA", name: "Crispy Singara", category: "Snacks", image: "/images/menu/singara.jpg", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 40, sellingPriceCents: 100, taxRateBps: 700, stockQty: 60, lowStockThreshold: 12, active: true },
+  { id: "kp-chai", sku: "MK-CHAI", name: "Masala Chai", category: "Drinks", image: "/images/kiosk-masala-chai.jpg", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 50, sellingPriceCents: 200, taxRateBps: 1900, stockQty: 80, lowStockThreshold: 15, active: true },
+  { id: "kp-water", sku: "MK-WATER", name: "Still Water 0.5L", category: "Drinks", image: "/images/kiosk-water.jpg", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 25, sellingPriceCents: 100, taxRateBps: 1900, stockQty: 6, lowStockThreshold: 10, active: true },
 ];
 
 const SEED_EVENTS: KioskEvent[] = [
@@ -217,6 +259,7 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
   const [pName, setPName] = useState("");
   const [pSku, setPSku] = useState("");
   const [pCat, setPCat] = useState("Snacks");
+  const [pImage, setPImage] = useState(KIOSK_IMAGE_OPTIONS[0].value);
   const [pPrice, setPPrice] = useState("1.00");
   const [pCost, setPCost] = useState("0.50");
   const [pStock, setPStock] = useState("25");
@@ -549,6 +592,7 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
       sku: pSku.trim().toUpperCase(),
       name: pName.trim(),
       category: pCat,
+      image: pImage,
       isWeightBased: pWeight,
       pricingStepQty: pWeight ? Math.max(1, Number(pStep) || 50) : 1,
       purchaseCostCents: Math.round((Number(pCost) || 0) * 100),
@@ -576,6 +620,7 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
     setPName(p.name);
     setPSku(p.sku);
     setPCat(p.category);
+    setPImage(resolveKioskImage(p));
     setPPrice((p.sellingPriceCents / 100).toFixed(2));
     setPCost((p.purchaseCostCents / 100).toFixed(2));
     setPStock(String(p.stockQty));
@@ -948,22 +993,25 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
                       onClick={() => addCartItem(p)}
                       style={{
                         border: "none",
-                        background: "linear-gradient(180deg, #fffdf9 0%, #f5efe2 100%)",
-                        padding: "22px 12px 14px",
+                        background: "#fffdf9",
+                        padding: 0,
                         cursor: "pointer",
                         display: "grid",
-                        gap: 6,
                         justifyItems: "center",
                         textAlign: "center",
                       }}
                     >
-                      <span style={{ fontSize: "2.3rem", lineHeight: 1 }}>
-                        {p.category === "Drinks" ? "☕" : p.category === "Hot Food" ? "🍛" : "🥟"}
-                      </span>
-                      <b style={{ fontSize: "1.15rem", color: "#14532d" }}>{formatEuroFromCents(p.sellingPriceCents)}</b>
-                      <small style={{ color: "#78716c", fontSize: "0.72rem" }}>
-                        per {p.isWeightBased ? `${p.pricingStepQty}g` : "pc"} · {bn ? "স্টক" : "stock"} {p.stockQty}
-                      </small>
+                      <img
+                        src={resolveKioskImage(p)}
+                        alt={p.name}
+                        style={{ width: "100%", height: 132, objectFit: "cover", display: "block" }}
+                      />
+                      <div style={{ padding: "8px 10px 6px", display: "grid", gap: 2 }}>
+                        <b style={{ fontSize: "1.1rem", color: "#14532d" }}>{formatEuroFromCents(p.sellingPriceCents)}</b>
+                        <small style={{ color: "#78716c", fontSize: "0.7rem" }}>
+                          per {p.isWeightBased ? `${p.pricingStepQty}g` : "pc"} · {bn ? "স্টক" : "stock"} {p.stockQty}
+                        </small>
+                      </div>
                     </button>
                     {p.isWeightBased && (
                       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 4, padding: "6px 6px", background: "#f0fdf4", borderTop: "1px solid #dcfce7" }}>
@@ -1289,6 +1337,11 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
             <input required value={pName} onChange={e => setPName(e.target.value)} placeholder="Product Name" />
             <input required value={pSku} onChange={e => setPSku(e.target.value)} placeholder="SKU" />
             <select value={pCat} onChange={e => setPCat(e.target.value)}><option>Hot Food</option><option>Snacks</option><option>Drinks</option><option>Retail</option></select>
+            <select value={pImage} onChange={e => setPImage(e.target.value)} aria-label="Product photo">
+              {KIOSK_IMAGE_OPTIONS.map(opt => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
             <input type="number" step="0.01" value={pPrice} onChange={e => setPPrice(e.target.value)} placeholder="Sell €" />
             <input type="number" step="0.01" value={pCost} onChange={e => setPCost(e.target.value)} placeholder="Cost €" />
             <input type="number" value={pStock} onChange={e => setPStock(e.target.value)} placeholder="Stock" />
