@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  Banknote, BarChart3, Calendar, CreditCard, Download, LayoutDashboard,
-  Package, Plus, Printer, RefreshCw, RotateCcw, Search, Shield,
+  Banknote, BarChart3, Calendar, CheckCircle2, CreditCard, Download, Edit3, KeyRound,
+  LayoutDashboard, Mail, Package, Plus, Printer, RefreshCw, RotateCcw, Search, Shield,
   ShoppingBag, Trash2, UserCheck, UserPlus, Users, Wifi, WifiOff,
 } from "lucide-react";
 import { useApp } from "../context";
@@ -13,7 +13,7 @@ import { printKioskReceipt } from "../lib/kiosk-receipt";
 import { deduplicateByIdempotencyKey } from "../lib/kiosk-offline-db";
 
 type KioskSubTab = "pos" | "dashboard" | "products" | "members" | "credit" | "events" | "reports" | "audit";
-type PayMethod = "CASH" | "CARD" | "PAY_LATER";
+type PayMethod = "CASH" | "CARD" | "PAY_LATER" | "MEMBER_CODE";
 
 interface KioskProduct {
   id: string;
@@ -33,6 +33,7 @@ interface KioskProduct {
 interface KioskMember {
   id: string;
   memberCode: string;
+  secretCode: string; // Private PIN/code known only to the member (changeable in profile)
   fullName: string;
   phone: string;
   email?: string;
@@ -148,10 +149,13 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
   const [notes, setNotes] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PayMethod>("CASH");
   const [memberId, setMemberId] = useState("");
+  const [enteredSecretCode, setEnteredSecretCode] = useState("");
+  const [receiptEmail, setReceiptEmail] = useState("");
   const [lastOrder, setLastOrder] = useState<KioskOrder | null>(null);
   const [err, setErr] = useState("");
 
-  // Add Product state
+  // Add / Edit Product state
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [pName, setPName] = useState("");
   const [pSku, setPSku] = useState("");
   const [pCat, setPCat] = useState("Snacks");
@@ -166,6 +170,7 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
   const [mPhone, setMPhone] = useState("");
   const [mEmail, setMEmail] = useState("");
   const [mPrivacy, setMPrivacy] = useState(true);
+  const [pinDraft, setPinDraft] = useState<Record<string, string>>({});
 
   // Credit state
   const [cMemberId, setCMemberId] = useState("");
@@ -225,7 +230,13 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
     if (!activeEvent) { setErr("Create an active event first."); return; }
 
     let member: KioskMember | undefined;
-    if (paymentMethod === "PAY_LATER") {
+    const isDeferred = paymentMethod === "PAY_LATER" || paymentMethod === "MEMBER_CODE";
+    if (paymentMethod === "MEMBER_CODE") {
+      const code = enteredSecretCode.trim();
+      if (!code) { setErr("Enter the member's secret Member Code."); return; }
+      member = members.find(m => m.secretCode && m.secretCode.toLowerCase() === code.toLowerCase() && m.status === "ACTIVE");
+      if (!member) { setErr("Invalid or inactive Member Code."); return; }
+    } else if (paymentMethod === "PAY_LATER") {
       if (!online) { setErr("Pay Later is disabled while offline."); return; }
       member = members.find(m => m.id === memberId);
       if (!member) { setErr("Select a Musafir Club member for Pay Later."); return; }
@@ -266,7 +277,7 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
       taxCents,
       totalCents,
       paymentMethod,
-      paymentStatus: paymentMethod === "PAY_LATER" ? "PENDING_CREDIT" : "PAID",
+      paymentStatus: isDeferred ? "PENDING_CREDIT" : "PAID",
       notes: notes.trim() || undefined,
       createdOffline: !online,
       createdAt: new Date().toISOString(),
@@ -284,28 +295,30 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
       setProducts,
     );
 
-    if (paymentMethod === "PAY_LATER" && member) {
+    if (isDeferred && member) {
       const nextBal = member.outstandingCents + totalCents;
       save("musafir-kiosk-members", members.map(m => (m.id === member!.id ? { ...m, outstandingCents: nextBal } : m)), setMembers);
       save(
         "musafir-kiosk-ledger",
-        [{ id: `kl-${Date.now()}`, memberId: member.id, entryType: "CREDIT_PURCHASE" as const, amountCents: totalCents, balanceAfterCents: nextBal, description: `Order ${order.orderNumber}`, createdAt: order.createdAt }, ...ledger],
+        [{ id: `kl-${Date.now()}`, memberId: member.id, entryType: "CREDIT_PURCHASE" as const, amountCents: totalCents, balanceAfterCents: nextBal, description: `Order ${order.orderNumber} (${paymentMethod})`, createdAt: order.createdAt }, ...ledger],
         setLedger,
       );
     }
 
     log("ORDER_CREATED", `${order.orderNumber} (${paymentMethod}) ${formatEuroFromCents(totalCents)}`);
     setLastOrder(order);
+    setReceiptEmail(member?.email || user?.email || "");
     setCart([]);
     setDiscountEuro("0");
     setNotes("");
+    setEnteredSecretCode("");
     notify(bn ? `অর্ডার ${order.orderNumber} সম্পন্ন হয়েছে।` : `Order ${order.orderNumber} completed.`);
   };
 
-  const addKioskProduct = (e: FormEvent) => {
+  const saveKioskProduct = (e: FormEvent) => {
     e.preventDefault();
-    const item: KioskProduct = {
-      id: `kp-${Date.now()}`,
+    const payload: KioskProduct = {
+      id: editingProductId || `kp-${Date.now()}`,
       sku: pSku.trim().toUpperCase(),
       name: pName.trim(),
       category: pCat,
@@ -318,23 +331,54 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
       lowStockThreshold: pWeight ? 500 : 10,
       active: true,
     };
-    save("musafir-kiosk-products", [item, ...products], setProducts);
-    log("PRODUCT_ADDED", `${item.sku} — ${item.name}`);
-    setPName(""); setPSku("");
+    if (editingProductId) {
+      save("musafir-kiosk-products", products.map(p => (p.id === editingProductId ? payload : p)), setProducts);
+      log("PRODUCT_UPDATED", `${payload.sku} — ${payload.name}`);
+      notify(bn ? "পণ্য আপডেট হয়েছে।" : "Product updated.");
+    } else {
+      save("musafir-kiosk-products", [payload, ...products], setProducts);
+      log("PRODUCT_ADDED", `${payload.sku} — ${payload.name}`);
+      notify(bn ? "নতুন পণ্য যোগ হয়েছে।" : "Product added.");
+    }
+    setEditingProductId(null);
+    setPName(""); setPSku(""); setPPrice("1.00"); setPCost("0.50"); setPStock("25"); setPWeight(false); setPStep("50");
+  };
+
+  const startEditProduct = (p: KioskProduct) => {
+    setEditingProductId(p.id);
+    setPName(p.name);
+    setPSku(p.sku);
+    setPCat(p.category);
+    setPPrice((p.sellingPriceCents / 100).toFixed(2));
+    setPCost((p.purchaseCostCents / 100).toFixed(2));
+    setPStock(String(p.stockQty));
+    setPWeight(p.isWeightBased);
+    setPStep(String(p.pricingStepQty));
+  };
+
+  const deleteKioskProduct = (id: string) => {
+    const target = products.find(p => p.id === id);
+    if (!target) return;
+    if (!window.confirm(bn ? `"${target.name}" মুছে ফেলবেন?` : `Delete "${target.name}"?`)) return;
+    save("musafir-kiosk-products", products.filter(p => p.id !== id), setProducts);
+    log("PRODUCT_DELETED", `${target.sku} — ${target.name}`);
+    notify(bn ? "পণ্য মুছে ফেলা হয়েছে।" : "Product deleted.");
   };
 
   const addKioskMember = (e: FormEvent) => {
     e.preventDefault();
     if (!mPrivacy) return;
+    const autoPin = String(Math.floor(1000 + Math.random() * 9000));
     const member: KioskMember = {
       id: `km-${Date.now()}`,
       memberCode: `MC-${String(members.length + 1).padStart(4, "0")}`,
+      secretCode: autoPin,
       fullName: mName.trim(),
       phone: mPhone.trim(),
       email: mEmail.trim() || undefined,
       status: "ACTIVE",
-      creditEnabled: false,
-      creditLimitCents: 0,
+      creditEnabled: true,
+      creditLimitCents: 5000,
       outstandingCents: 0,
       registeredAt: new Date().toISOString(),
     };
@@ -342,7 +386,41 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
     log("MEMBER_REGISTERED", `${member.memberCode} — ${member.fullName}`);
     setMName(""); setMPhone(""); setMEmail("");
     setCMemberId(member.id);
-    notify(`${member.fullName} → ${member.memberCode}`);
+    notify(`${member.fullName} → ${member.memberCode} (PIN: ${autoPin})`);
+  };
+
+  const updateMemberSecretCode = (memberIdToUpdate: string, newCode: string) => {
+    const trimmed = newCode.trim();
+    if (trimmed.length < 4) {
+      notify(bn ? "কোড অন্তত ৪ অক্ষরের হতে হবে।" : "Member code must be at least 4 characters.");
+      return;
+    }
+    save("musafir-kiosk-members", members.map(m => (m.id === memberIdToUpdate ? { ...m, secretCode: trimmed } : m)), setMembers);
+    setPinDraft(prev => ({ ...prev, [memberIdToUpdate]: "" }));
+    log("MEMBER_CODE_CHANGED", `${memberIdToUpdate}`);
+    notify(bn ? "মেম্বার কোড আপডেট হয়েছে।" : "Member code updated.");
+  };
+
+  const sendOrderEmail = (o: KioskOrder) => {
+    const to = receiptEmail.trim() || user?.email || "";
+    const subject = encodeURIComponent(`Musafir Kiosk Receipt — ${o.orderNumber}`);
+    const body = encodeURIComponent(
+      [
+        `Musafir Kiosk Receipt`,
+        `Order: ${o.orderNumber}`,
+        `Date: ${new Date(o.createdAt).toLocaleString()}`,
+        `Event: ${o.eventName}`,
+        `Payment: ${o.paymentMethod} (${o.paymentStatus})`,
+        o.memberCode ? `Member: ${o.memberCode} (${o.memberName ?? ""})` : "",
+        ``,
+        `Items:`,
+        ...o.items.map(i => `- ${i.name} (${i.qtyLabel}): ${formatEuroFromCents(i.lineTotalCents)}`),
+        ``,
+        `Total: ${formatEuroFromCents(o.totalCents)}`,
+        o.notes ? `Note: ${o.notes}` : "",
+      ].filter(Boolean).join("\n"),
+    );
+    window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
   };
 
   const activeTotalSales = orders.reduce((s, o) => s + o.totalCents, 0);
@@ -353,16 +431,24 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
   const expenseTotal = expenses.reduce((s, e) => s + e.amountCents, 0);
   const selectedCreditMember = members.find(m => m.id === cMemberId) ?? members[0];
 
-  const subNav: { id: KioskSubTab; label: string; icon: typeof ShoppingBag }[] = [
+  const allSubNav: { id: KioskSubTab; label: string; icon: typeof ShoppingBag; adminOnly?: boolean }[] = [
     { id: "pos", label: bn ? "POS বিক্রি" : "POS", icon: ShoppingBag },
-    { id: "dashboard", label: bn ? "ড্যাশবোর্ড" : "Dashboard", icon: LayoutDashboard },
-    { id: "products", label: bn ? "কিয়স্ক স্টক" : "Inventory", icon: Package },
     { id: "members", label: bn ? "ক্লাব সদস্য" : "Club Members", icon: Users },
-    { id: "credit", label: bn ? "বাকি খাতা" : "Credit Ledger", icon: CreditCard },
-    { id: "events", label: bn ? "ইভেন্ট" : "Events", icon: Calendar },
-    { id: "reports", label: bn ? "রিপোর্ট" : "Reports", icon: BarChart3 },
-    { id: "audit", label: bn ? "সিংক ও লগ" : "Sync & Audit", icon: Shield },
+    { id: "dashboard", label: bn ? "ড্যাশবোর্ড" : "Dashboard", icon: LayoutDashboard, adminOnly: true },
+    { id: "products", label: bn ? "কিয়স্ক স্টক" : "Inventory", icon: Package, adminOnly: true },
+    { id: "credit", label: bn ? "বাকি খাতা" : "Credit Ledger", icon: CreditCard, adminOnly: true },
+    { id: "events", label: bn ? "ইভেন্ট" : "Events", icon: Calendar, adminOnly: true },
+    { id: "reports", label: bn ? "রিপোর্ট" : "Reports", icon: BarChart3, adminOnly: true },
+    { id: "audit", label: bn ? "সিংক ও লগ" : "Sync & Audit", icon: Shield, adminOnly: true },
   ];
+  // Normal users see ONLY POS and Club Members; Admins see ALL tabs
+  const subNav = isManager ? allSubNav : allSubNav.filter(item => !item.adminOnly);
+
+  useEffect(() => {
+    if (!isManager && subTab !== "pos" && subTab !== "members") {
+      setSubTab("pos");
+    }
+  }, [isManager, subTab]);
 
   return (
     <main className="interior-page" style={{ maxWidth: 1380, margin: "0 auto", padding: "18px 16px 40px" }}>
@@ -466,10 +552,11 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
               ))
             )}
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
               {([
                 { id: "CASH", label: "Cash", icon: Banknote },
                 { id: "CARD", label: "Card", icon: CreditCard },
+                { id: "MEMBER_CODE", label: "Member Code", icon: KeyRound },
                 { id: "PAY_LATER", label: "Pay Later", icon: UserCheck },
               ] as const).map(({ id, label, icon: Icon }) => (
                 <button
@@ -477,12 +564,27 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
                   type="button"
                   disabled={id === "PAY_LATER" && !online}
                   onClick={() => setPaymentMethod(id)}
-                  style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 3, padding: "8px 4px", borderRadius: 10, border: paymentMethod === id ? "2px solid #14532d" : "1px solid #d6d3d1", background: paymentMethod === id ? "#f0fdf4" : "#fff", color: "#14532d", fontSize: "0.72rem", fontWeight: 700, cursor: "pointer" }}
+                  style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 5, padding: "10px 6px", borderRadius: 10, border: paymentMethod === id ? "2px solid #14532d" : "1px solid #d6d3d1", background: paymentMethod === id ? "#f0fdf4" : "#fff", color: "#14532d", fontSize: "0.78rem", fontWeight: 700, cursor: "pointer" }}
                 >
                   <Icon size={15} /> {label}
                 </button>
               ))}
             </div>
+
+            {paymentMethod === "MEMBER_CODE" && (
+              <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 10, padding: 10, display: "grid", gap: 6 }}>
+                <small style={{ color: "#14532d", fontWeight: 700 }}>
+                  {bn ? "ক্লাব সদস্যের গোপন কোড লিখুন (বিল সদস্যের বাকি খাতায় যোগ হবে):" : "Enter secret Member Code (bill posts pending to member):"}
+                </small>
+                <input
+                  type="password"
+                  value={enteredSecretCode}
+                  onChange={e => setEnteredSecretCode(e.target.value)}
+                  placeholder="Secret Member Code / PIN"
+                  style={{ padding: "8px 10px", borderRadius: 8, border: "1px solid #86efac", fontSize: "0.9rem", letterSpacing: "0.1em" }}
+                />
+              </div>
+            )}
 
             {paymentMethod === "PAY_LATER" && (
               <select value={memberId} onChange={e => setMemberId(e.target.value)} style={{ padding: "8px", borderRadius: 10, border: "1px solid #d6d3d1", fontSize: "0.8rem" }}>
@@ -506,14 +608,40 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
               Complete Order ({paymentMethod.replace("_", " ")})
             </button>
             {lastOrder && (
-              <button
-                type="button"
-                className="button admin-secondary"
-                onClick={() => printKioskReceipt({ ...lastOrder, outstandingAfterCents: members.find(m => m.id === lastOrder.memberId)?.outstandingCents })}
-                style={{ width: "100%" }}
-              >
-                <Printer size={14} /> Print Receipt ({lastOrder.orderNumber})
-              </button>
+              <div style={{ background: "#f0fdf4", border: "1.5px solid #16a34a", borderRadius: 12, padding: 12, display: "grid", gap: 8 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#14532d", fontWeight: 800, fontSize: "0.9rem" }}>
+                  <CheckCircle2 size={18} /> Order Complete · {lastOrder.orderNumber}
+                </div>
+                <small style={{ color: "#166534" }}>
+                  {formatEuroFromCents(lastOrder.totalCents)} · {lastOrder.paymentMethod} ({lastOrder.paymentStatus})
+                  {lastOrder.memberCode ? ` · ${lastOrder.memberCode}` : ""}
+                </small>
+                <input
+                  type="email"
+                  value={receiptEmail}
+                  onChange={e => setReceiptEmail(e.target.value)}
+                  placeholder="Recipient email (optional)"
+                  style={{ padding: "6px 8px", borderRadius: 8, border: "1px solid #86efac", fontSize: "0.78rem", background: "#fff" }}
+                />
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                  <button
+                    type="button"
+                    className="button button-dark"
+                    onClick={() => printKioskReceipt({ ...lastOrder, outstandingAfterCents: members.find(m => m.id === lastOrder.memberId)?.outstandingCents })}
+                    style={{ fontSize: "0.75rem", padding: "7px 8px" }}
+                  >
+                    <Printer size={13} /> Print PDF
+                  </button>
+                  <button
+                    type="button"
+                    className="button admin-secondary"
+                    onClick={() => sendOrderEmail(lastOrder)}
+                    style={{ fontSize: "0.75rem", padding: "7px 8px" }}
+                  >
+                    <Mail size={13} /> Send Email
+                  </button>
+                </div>
+              </div>
             )}
           </aside>
         </div>
@@ -534,7 +662,7 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
       {subTab === "products" && (
         <section className="data-card">
           <h2>{bn ? "কিয়স্ক আলাদা ইনভেন্টরি ও পণ্য" : "Separate Kiosk Inventory"}</h2>
-          <form onSubmit={addKioskProduct} style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", margin: "12px 0" }}>
+          <form onSubmit={saveKioskProduct} style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", margin: "12px 0" }}>
             <input required value={pName} onChange={e => setPName(e.target.value)} placeholder="Product Name" />
             <input required value={pSku} onChange={e => setPSku(e.target.value)} placeholder="SKU" />
             <select value={pCat} onChange={e => setPCat(e.target.value)}><option>Hot Food</option><option>Snacks</option><option>Drinks</option><option>Retail</option></select>
@@ -543,12 +671,27 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
             <input type="number" value={pStock} onChange={e => setPStock(e.target.value)} placeholder="Stock" />
             <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "0.8rem" }}><input type="checkbox" checked={pWeight} onChange={e => setPWeight(e.target.checked)} />Weight (g)</label>
             {pWeight && <input type="number" value={pStep} onChange={e => setPStep(e.target.value)} placeholder="Step g" />}
-            <button type="submit" className="button button-dark"><Plus size={14} /> Add</button>
+            <button type="submit" className="button button-dark">
+              <Plus size={14} /> {editingProductId ? (bn ? "আপডেট" : "Update") : (bn ? "যোগ" : "Add")}
+            </button>
+            {editingProductId && (
+              <button type="button" className="button admin-secondary" onClick={() => { setEditingProductId(null); setPName(""); setPSku(""); }}>
+                Cancel
+              </button>
+            )}
           </form>
           {products.map(p => (
-            <div key={p.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: "1px solid #f5f5f4", fontSize: "0.86rem" }}>
+            <div key={p.id} style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "9px 0", borderBottom: "1px solid #f5f5f4", fontSize: "0.86rem" }}>
               <span><b>{p.name}</b> <small style={{ color: "#78716c" }}>({p.sku}) · {p.category}</small></span>
-              <span><b>{formatEuroFromCents(p.sellingPriceCents)}</b> / {p.isWeightBased ? `${p.pricingStepQty}g` : "pc"} · Stock: <b style={{ color: p.stockQty <= p.lowStockThreshold ? "#b45309" : "#14532d" }}>{p.stockQty}</b></span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+                <span><b>{formatEuroFromCents(p.sellingPriceCents)}</b> / {p.isWeightBased ? `${p.pricingStepQty}g` : "pc"} · Stock: <b style={{ color: p.stockQty <= p.lowStockThreshold ? "#b45309" : "#14532d" }}>{p.stockQty}</b></span>
+                <button type="button" className="button admin-secondary" style={{ padding: "4px 8px", fontSize: "0.75rem" }} onClick={() => startEditProduct(p)}>
+                  <Edit3 size={13} /> Edit
+                </button>
+                <button type="button" className="icon-danger" onClick={() => deleteKioskProduct(p.id)} title="Delete product">
+                  <Trash2 size={14} />
+                </button>
+              </span>
             </div>
           ))}
         </section>
@@ -557,7 +700,10 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
       {/* CLUB MEMBERS */}
       {subTab === "members" && (
         <section className="data-card">
-          <h2>{bn ? "মুসাফির ক্লাব সদস্য নিবন্ধন" : "Musafir Club Members"}</h2>
+          <h2>{bn ? "মুসাফির ক্লাব সদস্য ও গোপন মেম্বার কোড" : "Musafir Club Members & Secret Code"}</h2>
+          <p style={{ fontSize: "0.82rem", color: "#57534e", marginTop: 4 }}>
+            {bn ? "প্রতিটি সদস্যের একটি গোপন মেম্বার কোড থাকে—এটি দিয়ে POS-এ বিল বাকি রাখা যাবে এবং সদস্য চাইলে নিজেই কোড বদলাতে পারবেন।" : "Each member has a private Member Code used to put POS bills on their pending account. Members can change their code here."}
+          </p>
           <form onSubmit={addKioskMember} style={{ display: "flex", flexWrap: "wrap", gap: 8, margin: "12px 0" }}>
             <input required value={mName} onChange={e => setMName(e.target.value)} placeholder="Full Name" />
             <input required value={mPhone} onChange={e => setMPhone(e.target.value)} placeholder="Phone (+49...)" />
@@ -565,12 +711,33 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
             <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "0.8rem" }}><input type="checkbox" checked={mPrivacy} onChange={e => setMPrivacy(e.target.checked)} />GDPR Consent *</label>
             <button type="submit" className="button button-dark"><UserPlus size={14} /> Register</button>
           </form>
-          {members.length === 0 ? <p className="data-empty">No club members registered yet.</p> : members.map(m => (
-            <div key={m.id} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid #f5f5f4", fontSize: "0.86rem" }}>
-              <span><b>{m.memberCode}</b> — {m.fullName} ({m.phone})</span>
-              <span>{m.creditEnabled ? `Limit ${formatEuroFromCents(m.creditLimitCents)}` : "Credit off"} · Due: <b>{formatEuroFromCents(m.outstandingCents)}</b></span>
-            </div>
-          ))}
+          {members.length === 0 ? <p className="data-empty">No club members registered yet.</p> : members.map(m => {
+            const isOwnProfile = Boolean(user?.email && m.email && user.email.toLowerCase() === m.email.toLowerCase());
+            const canSeeCode = isManager || isOwnProfile;
+            return (
+              <div key={m.id} style={{ display: "grid", gap: 6, padding: "10px 0", borderBottom: "1px solid #f5f5f4", fontSize: "0.86rem" }}>
+                <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8 }}>
+                  <span><b>{m.memberCode}</b> — {m.fullName} ({m.phone})</span>
+                  <span>{m.creditEnabled ? `Limit ${formatEuroFromCents(m.creditLimitCents)}` : "Credit off"} · Due: <b style={{ color: "#b45309" }}>{formatEuroFromCents(m.outstandingCents)}</b></span>
+                </div>
+                {canSeeCode && (
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, background: "#faf8f5", padding: "6px 10px", borderRadius: 8 }}>
+                    <span style={{ fontSize: "0.78rem" }}><KeyRound size={12} style={{ display: "inline", marginRight: 4 }} />Secret Code: <b>{m.secretCode || "—"}</b></span>
+                    <input
+                      type="text"
+                      value={pinDraft[m.id] ?? ""}
+                      onChange={e => setPinDraft(prev => ({ ...prev, [m.id]: e.target.value }))}
+                      placeholder="New code (min 4)"
+                      style={{ width: 140, padding: "4px 8px", borderRadius: 6, border: "1px solid #d6d3d1", fontSize: "0.78rem" }}
+                    />
+                    <button type="button" className="button admin-secondary" style={{ padding: "4px 10px", fontSize: "0.75rem" }} onClick={() => updateMemberSecretCode(m.id, pinDraft[m.id] ?? "")}>
+                      Change Code
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </section>
       )}
 
