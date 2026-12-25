@@ -249,6 +249,7 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
   const [verifyMsg, setVerifyMsg] = useState("");
   const [receiptEmail, setReceiptEmail] = useState("");
   const [lastOrder, setLastOrder] = useState<KioskOrder | null>(null);
+  const [thankYouOrder, setThankYouOrder] = useState<KioskOrder | null>(null);
   const [proofRef, setProofRef] = useState("");
   const [proofImage, setProofImage] = useState<string>("");
   const [weightProduct, setWeightProduct] = useState<KioskProduct | null>(null);
@@ -364,7 +365,25 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
 
   const save = <T,>(key: string, val: T, setter: (v: T) => void) => {
     setter(val);
-    if (typeof window !== "undefined") localStorage.setItem(key, JSON.stringify(val));
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(key, JSON.stringify(val));
+      } catch {
+        // Storage quota exceeded (e.g. large base64 screenshot) — keep in-memory state intact
+        if (key === "musafir-kiosk-orders" && Array.isArray(val)) {
+          try {
+            const stripped = val.map((item, idx) =>
+              idx > 1 && item && typeof item === "object" && "paymentProofImage" in item
+                ? { ...(item as Record<string, unknown>), paymentProofImage: undefined }
+                : item,
+            );
+            localStorage.setItem(key, JSON.stringify(stripped));
+          } catch {
+            // Ignore secondary storage error so checkout never breaks
+          }
+        }
+      }
+    }
   };
 
   const log = (action: string, detail: string) => {
@@ -415,131 +434,12 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
   const discountCents = Math.min(subtotalCents, Math.max(0, Math.round((Number(discountEuro) || 0) * 100)));
   const totalCents = Math.max(0, subtotalCents - discountCents);
 
-  const handleCheckout = () => {
-    setErr("");
-    if (!cart.length) return;
-    const activeEvent = events.find(e => e.id === activeEventId) ?? events[0];
-    if (!activeEvent) { setErr("Create an active event first."); return; }
-
-    let member: KioskMember | undefined;
-    const isDeferred = paymentMethod === "PAY_LATER" || paymentMethod === "MEMBER_CODE";
-    if (paymentMethod === "MEMBER_CODE") {
-      if (!verifiedMember) {
-        setErr(bn ? "অর্ডার নিশ্চিত করার আগে 'কোড যাচাই করুন' বাটনে ক্লিক করুন।" : "Please verify the 6-digit Member Code before confirming payment.");
-        return;
-      }
-      member = members.find(m => m.id === verifiedMember.id && m.status === "ACTIVE");
-      if (!member) { setErr("Invalid or inactive Member Code."); return; }
-      const effectiveLimitCents = Math.max(5000, member.depositCents ?? 0, member.creditLimitCents);
-      if (member.outstandingCents + totalCents > effectiveLimitCents) {
-        setErr(
-          bn
-            ? `বাকি সীমা অতিক্রম করেছে! সর্বোচ্চ বাকি সীমা ${formatEuroFromCents(effectiveLimitCents)}।`
-            : `Credit limit exceeded! Max allowed due is ${formatEuroFromCents(effectiveLimitCents)}.`,
-        );
-        return;
-      }
-    } else if (paymentMethod === "PAY_LATER") {
-      if (!online) { setErr("Pay Later is disabled while offline."); return; }
-      member = members.find(m => m.id === memberId);
-      if (!member) { setErr("Select a Musafir Club member for Pay Later."); return; }
-      const check = canUseCredit({
-        memberStatus: member.status,
-        creditEnabled: member.creditEnabled,
-        creditLimitCents: member.creditLimitCents,
-        outstandingCents: member.outstandingCents,
-        orderTotalCents: totalCents,
-      });
-      if (!check.allowed) { setErr(check.reason || "Credit not allowed."); return; }
-    } else if (memberId) {
-      member = members.find(m => m.id === memberId);
-    }
-
-    const orderItems = cart.map(c => ({
-      productId: c.product.id,
-      name: c.product.name,
-      qtyLabel: c.product.isWeightBased ? `${c.quantity} g` : `${c.quantity} pcs`,
-      quantity: c.quantity,
-      lineTotalCents: calculateLineTotalCents(c.product.sellingPriceCents, c.product.pricingStepQty, c.quantity),
-    }));
-    const taxCents = cart.reduce((s, c, idx) => s + calculateTaxCents(orderItems[idx].lineTotalCents, c.product.taxRateBps), 0);
-    const idempotencyKey = `mk-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const isBankOrPaypal = paymentMethod === "REVOLUT" || paymentMethod === "PAYPAL_FF";
-    const order: KioskOrder = {
-      id: `ko-${Date.now()}`,
-      orderNumber: `MK-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${String(orders.length + 1).padStart(4, "0")}`,
-      idempotencyKey,
-      eventId: activeEvent.id,
-      eventName: activeEvent.name,
-      cashierName,
-      memberId: member?.id,
-      memberCode: member?.memberCode,
-      memberName: member?.fullName,
-      items: orderItems,
-      subtotalCents,
-      discountCents,
-      taxCents,
-      totalCents,
-      paymentMethod,
-      paymentStatus: isDeferred ? "PENDING_CREDIT" : isBankOrPaypal ? "AWAITING_VERIFICATION" : "PAID",
-      ...(proofRef.trim() ? { paymentRef: proofRef.trim() } : {}),
-      ...(proofImage ? { paymentProofImage: proofImage } : {}),
-      notes: notes.trim() || undefined,
-      createdOffline: !online,
-      createdAt: new Date().toISOString(),
-    };
-
-    const dedup = deduplicateByIdempotencyKey(orders, order);
-    if (!dedup.accepted) { setErr("Duplicate transaction blocked."); return; }
-    save("musafir-kiosk-orders", dedup.next, setOrders);
-
-    if (!online) {
-      // Offline: persist in local PC queue; auto-uploads & auto-deletes when back online
-      const qItem: KioskQueuedTx = {
-        idempotencyKey: order.idempotencyKey,
-        payload: order,
-        createdAt: order.createdAt,
-        status: "QUEUED",
-      };
-      save("musafir-kiosk-sync-queue", [qItem, ...syncQueue], setSyncQueue);
-    } else if (db && isFirebaseConfigured) {
-      void setDoc(doc(db, "kioskOrders", order.idempotencyKey), {
-        ...order,
-        syncedAt: new Date().toISOString(),
-      }).catch(() => {
-        // Network dropped mid-request -> safely queue locally for auto-sync
-        const qItem: KioskQueuedTx = {
-          idempotencyKey: order.idempotencyKey,
-          payload: order,
-          createdAt: order.createdAt,
-          status: "QUEUED",
-        };
-        save("musafir-kiosk-sync-queue", [qItem, ...loadLS<KioskQueuedTx[]>("musafir-kiosk-sync-queue", [])], setSyncQueue);
-      });
-    }
-    save(
-      "musafir-kiosk-products",
-      products.map(p => {
-        const used = cart.find(i => i.product.id === p.id);
-        return used ? { ...p, stockQty: Math.max(0, p.stockQty - used.quantity) } : p;
-      }),
-      setProducts,
-    );
-
-    if (isDeferred && member) {
-      const nextBal = member.outstandingCents + totalCents;
-      save("musafir-kiosk-members", members.map(m => (m.id === member!.id ? { ...m, outstandingCents: nextBal } : m)), setMembers);
-      save(
-        "musafir-kiosk-ledger",
-        [{ id: `kl-${Date.now()}`, memberId: member.id, entryType: "CREDIT_PURCHASE" as const, amountCents: totalCents, balanceAfterCents: nextBal, description: `Order ${order.orderNumber} (${paymentMethod})`, createdAt: order.createdAt }, ...ledger],
-        setLedger,
-      );
-    }
-
-    log("ORDER_CREATED", `${order.orderNumber} (${paymentMethod}) ${formatEuroFromCents(totalCents)}`);
-    setLastOrder(order);
-    setReceiptEmail(member?.email || user?.email || "");
+  const resetGalleryForNextOrder = () => {
+    setThankYouOrder(null);
+    setLastOrder(null);
     setCart([]);
+    setCatFilter("All");
+    setSearch("");
     setDiscountEuro("0");
     setNotes("");
     setEnteredSecretCode("");
@@ -547,8 +447,156 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
     setVerifyMsg("");
     setProofRef("");
     setProofImage("");
+    setErr("");
     setPayModalOpen(false);
-    notify(bn ? `অর্ডার ${order.orderNumber} সম্পন্ন হয়েছে।` : `Order ${order.orderNumber} completed.`);
+    setProducts(loadLS("musafir-kiosk-products", SEED_PRODUCTS));
+  };
+
+  const handleCheckout = () => {
+    setErr("");
+    if (!cart.length) {
+      setErr(bn ? "আপনার কার্ট খালি। আগে খাবার যোগ করুন।" : "Your cart is empty. Please add an item first.");
+      return;
+    }
+    try {
+      const activeEvent = events.find(e => e.id === activeEventId) ?? events[0];
+      if (!activeEvent) { setErr("Create an active event first."); return; }
+
+      let member: KioskMember | undefined;
+      const isDeferred = paymentMethod === "PAY_LATER" || paymentMethod === "MEMBER_CODE";
+      if (paymentMethod === "MEMBER_CODE") {
+        if (!verifiedMember) {
+          setErr(bn ? "অর্ডার নিশ্চিত করার আগে 'কোড যাচাই করুন' বাটনে ক্লিক করুন।" : "Please verify the 6-digit Member Code before confirming payment.");
+          return;
+        }
+        member = members.find(m => m.id === verifiedMember.id && m.status === "ACTIVE");
+        if (!member) { setErr("Invalid or inactive Member Code."); return; }
+        const effectiveLimitCents = Math.max(5000, member.depositCents ?? 0, member.creditLimitCents);
+        if (member.outstandingCents + totalCents > effectiveLimitCents) {
+          setErr(
+            bn
+              ? `বাকি সীমা অতিক্রম করেছে! সর্বোচ্চ বাকি সীমা ${formatEuroFromCents(effectiveLimitCents)}।`
+              : `Credit limit exceeded! Max allowed due is ${formatEuroFromCents(effectiveLimitCents)}.`,
+          );
+          return;
+        }
+      } else if (paymentMethod === "PAY_LATER") {
+        if (!online) { setErr("Pay Later is disabled while offline."); return; }
+        member = members.find(m => m.id === memberId);
+        if (!member) { setErr("Select a Musafir Club member for Pay Later."); return; }
+        const check = canUseCredit({
+          memberStatus: member.status,
+          creditEnabled: member.creditEnabled,
+          creditLimitCents: member.creditLimitCents,
+          outstandingCents: member.outstandingCents,
+          orderTotalCents: totalCents,
+        });
+        if (!check.allowed) { setErr(check.reason || "Credit not allowed."); return; }
+      } else if (memberId) {
+        member = members.find(m => m.id === memberId);
+      }
+
+      const orderItems = cart.map(c => {
+        const safeQty = Math.max(1, Math.round(Number(c.quantity) || 1));
+        return {
+          productId: c.product.id,
+          name: c.product.name,
+          qtyLabel: c.product.isWeightBased ? `${safeQty} g` : `${safeQty} pcs`,
+          quantity: safeQty,
+          lineTotalCents: calculateLineTotalCents(c.product.sellingPriceCents, c.product.pricingStepQty, safeQty),
+        };
+      });
+      const taxCents = cart.reduce((s, c, idx) => s + calculateTaxCents(orderItems[idx].lineTotalCents, c.product.taxRateBps), 0);
+      const idempotencyKey = `mk-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const isBankOrPaypal = paymentMethod === "REVOLUT" || paymentMethod === "PAYPAL_FF";
+      const order: KioskOrder = {
+        id: `ko-${Date.now()}`,
+        orderNumber: `MK-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${String(orders.length + 1).padStart(4, "0")}`,
+        idempotencyKey,
+        eventId: activeEvent.id,
+        eventName: activeEvent.name,
+        cashierName,
+        ...(member?.id ? { memberId: member.id } : {}),
+        ...(member?.memberCode ? { memberCode: member.memberCode } : {}),
+        ...(member?.fullName ? { memberName: member.fullName } : {}),
+        items: orderItems,
+        subtotalCents,
+        discountCents,
+        taxCents,
+        totalCents,
+        paymentMethod,
+        paymentStatus: isDeferred ? "PENDING_CREDIT" : isBankOrPaypal ? "AWAITING_VERIFICATION" : "PAID",
+        ...(proofRef.trim() ? { paymentRef: proofRef.trim() } : {}),
+        ...(proofImage ? { paymentProofImage: proofImage } : {}),
+        ...(notes.trim() ? { notes: notes.trim() } : {}),
+        createdOffline: !online,
+        createdAt: new Date().toISOString(),
+      };
+
+      const dedup = deduplicateByIdempotencyKey(orders, order);
+      if (!dedup.accepted) { setErr("Duplicate transaction blocked."); return; }
+      save("musafir-kiosk-orders", dedup.next, setOrders);
+
+      const cleanFirestorePayload = JSON.parse(JSON.stringify(order)) as Record<string, unknown>;
+      if (!online) {
+        const qItem: KioskQueuedTx = {
+          idempotencyKey: order.idempotencyKey,
+          payload: cleanFirestorePayload,
+          createdAt: order.createdAt,
+          status: "QUEUED",
+        };
+        save("musafir-kiosk-sync-queue", [qItem, ...syncQueue], setSyncQueue);
+      } else if (db && isFirebaseConfigured) {
+        void setDoc(doc(db, "kioskOrders", order.idempotencyKey), {
+          ...cleanFirestorePayload,
+          syncedAt: new Date().toISOString(),
+        }).catch(() => {
+          const qItem: KioskQueuedTx = {
+            idempotencyKey: order.idempotencyKey,
+            payload: cleanFirestorePayload,
+            createdAt: order.createdAt,
+            status: "QUEUED",
+          };
+          save("musafir-kiosk-sync-queue", [qItem, ...loadLS<KioskQueuedTx[]>("musafir-kiosk-sync-queue", [])], setSyncQueue);
+        });
+      }
+      save(
+        "musafir-kiosk-products",
+        products.map(p => {
+          const used = cart.find(i => i.product.id === p.id);
+          return used ? { ...p, stockQty: Math.max(0, p.stockQty - Math.max(1, Math.round(Number(used.quantity) || 1))) } : p;
+        }),
+        setProducts,
+      );
+
+      if (isDeferred && member) {
+        const nextBal = member.outstandingCents + totalCents;
+        save("musafir-kiosk-members", members.map(m => (m.id === member!.id ? { ...m, outstandingCents: nextBal } : m)), setMembers);
+        save(
+          "musafir-kiosk-ledger",
+          [{ id: `kl-${Date.now()}`, memberId: member.id, entryType: "CREDIT_PURCHASE" as const, amountCents: totalCents, balanceAfterCents: nextBal, description: `Order ${order.orderNumber} (${paymentMethod})`, createdAt: order.createdAt }, ...ledger],
+          setLedger,
+        );
+      }
+
+      log("ORDER_CREATED", `${order.orderNumber} (${paymentMethod}) ${formatEuroFromCents(totalCents)}`);
+      setLastOrder(order);
+      setThankYouOrder(order);
+      setReceiptEmail(member?.email || user?.email || "");
+      setCart([]);
+      setDiscountEuro("0");
+      setNotes("");
+      setEnteredSecretCode("");
+      setVerifiedMember(null);
+      setVerifyMsg("");
+      setProofRef("");
+      setProofImage("");
+      setPayModalOpen(false);
+      notify(bn ? `অর্ডার ${order.orderNumber} সম্পন্ন হয়েছে।` : `Order ${order.orderNumber} completed.`);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Could not complete order.";
+      setErr(bn ? `অর্ডার সম্পন্ন করা যায়নি: ${msg}` : `Could not complete order: ${msg}`);
+    }
   };
 
   const verifyMemberCode = () => {
@@ -1396,6 +1444,11 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
                 )}
 
                 <input value={notes} onChange={e => setNotes(e.target.value)} placeholder={bn ? "নোট (ঐচ্ছিক)" : "Order note (optional)"} style={{ padding: "8px 10px", borderRadius: 10, border: "1px solid #d6d3d1", fontSize: "0.82rem" }} />
+                {paymentMethod === "MEMBER_CODE" && !verifiedMember && (
+                  <p style={{ margin: 0, fontSize: "0.78rem", color: "#92400e", fontWeight: 700, textAlign: "center" }}>
+                    {bn ? "↑ অর্ডার নিশ্চিত করতে আগে 'যাচাই করুন' বাটনে ক্লিক করুন" : "↑ Please click 'Verify Code' above before confirming"}
+                  </p>
+                )}
                 {err && <p className="form-error">{err}</p>}
                 <button
                   type="button"
@@ -1405,6 +1458,89 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
                   style={{ width: "100%", padding: "12px", fontSize: "0.95rem", opacity: paymentMethod === "MEMBER_CODE" && !verifiedMember ? 0.45 : 1 }}
                 >
                   ✓ {bn ? "অর্ডার নিশ্চিত করুন" : "Confirm & Complete Order"} ({formatEuroFromCents(totalCents)})
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Thank You Confirmation Modal + Refresh Gallery */}
+          {thankYouOrder && (
+            <div className="modal-backdrop doc-modal-backdrop" onMouseDown={e => e.target === e.currentTarget && resetGalleryForNextOrder()}>
+              <div className="doc-modal" style={{ width: "min(460px, 94vw)", display: "grid", gap: 14, textAlign: "center", padding: "26px 22px" }}>
+                <div style={{ display: "grid", justifyItems: "center", gap: 8 }}>
+                  <div style={{ width: 64, height: 64, borderRadius: "50%", background: "#dcfce7", color: "#14532d", display: "grid", placeItems: "center" }}>
+                    <CheckCircle2 size={38} />
+                  </div>
+                  <h2 style={{ margin: 0, color: "#14532d", fontSize: "1.45rem" }}>
+                    {bn ? "ধন্যবাদ! আপনার অর্ডার সম্পন্ন হয়েছে" : "Thank You! Order Confirmed"}
+                  </h2>
+                  <p style={{ margin: 0, color: "#57534e", fontSize: "0.9rem" }}>
+                    {bn
+                      ? "মুসাফির ক্যাফে থেকে অর্ডার করার জন্য আন্তরিক ধন্যবাদ।"
+                      : "Thank you for ordering from Musafir Cafe Hamburg."}
+                  </p>
+                </div>
+
+                <div style={{ background: "#faf8f5", border: "1px solid #e2dac9", borderRadius: 14, padding: "12px 14px", display: "grid", gap: 6, textAlign: "left", fontSize: "0.86rem" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}>
+                    <span style={{ color: "#57534e" }}>{bn ? "অর্ডার নম্বর:" : "Order #:"}</span>
+                    <b style={{ color: "#14532d" }}>{thankYouOrder.orderNumber}</b>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}>
+                    <span style={{ color: "#57534e" }}>{bn ? "মোট বিল:" : "Total:"}</span>
+                    <b style={{ color: "#14532d", fontSize: "1.05rem" }}>{formatEuroFromCents(thankYouOrder.totalCents)}</b>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}>
+                    <span style={{ color: "#57534e" }}>{bn ? "পেমেন্ট পদ্ধতি:" : "Payment:"}</span>
+                    <b>{thankYouOrder.paymentMethod}</b>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}>
+                    <span style={{ color: "#57534e" }}>{bn ? "স্ট্যাটাস:" : "Status:"}</span>
+                    <b style={{ color: thankYouOrder.paymentStatus === "PAID" ? "#166534" : "#b45309" }}>
+                      {thankYouOrder.paymentStatus === "AWAITING_VERIFICATION"
+                        ? (bn ? "যাচাইয়ের অপেক্ষায়" : "Awaiting Verification")
+                        : thankYouOrder.paymentStatus}
+                    </b>
+                  </div>
+                </div>
+
+                <div style={{ display: "grid", justifyItems: "center", gap: 4 }}>
+                  <img
+                    src={qrUrl(buildOrderBillQrText(thankYouOrder))}
+                    alt="Scan for digital bill"
+                    style={{ width: 150, height: 150, borderRadius: 10, background: "#fff", padding: 6, border: "1px solid #86efac" }}
+                  />
+                  <small style={{ color: "#166534", fontWeight: 600 }}>
+                    {bn ? "ডিজিটাল বিল দেখতে QR স্ক্যান করুন" : "Scan QR code to save your digital bill"}
+                  </small>
+                </div>
+
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button
+                    type="button"
+                    className="button admin-secondary"
+                    onClick={() => printKioskReceipt({ ...thankYouOrder, outstandingAfterCents: members.find(m => m.id === thankYouOrder.memberId)?.outstandingCents })}
+                    style={{ flex: 1, padding: "10px", fontSize: "0.84rem" }}
+                  >
+                    <Printer size={14} /> {bn ? "প্রিন্ট" : "Print Bill"}
+                  </button>
+                  <button
+                    type="button"
+                    className="button admin-secondary"
+                    onClick={() => sendOrderEmail(thankYouOrder)}
+                    style={{ flex: 1, padding: "10px", fontSize: "0.84rem" }}
+                  >
+                    <Mail size={14} /> {bn ? "ইমেইল" : "Email Bill"}
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={resetGalleryForNextOrder}
+                  className="button button-dark"
+                  style={{ width: "100%", padding: "14px", fontSize: "1rem", fontWeight: 800, background: "#14532d", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}
+                >
+                  <RefreshCw size={17} /> {bn ? "নতুন অর্ডার / গ্যালারি রিফ্রেশ করুন" : "New Order / Refresh Gallery"}
                 </button>
               </div>
             </div>
