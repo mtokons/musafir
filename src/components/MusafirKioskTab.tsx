@@ -175,6 +175,7 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
   const [discountEuro, setDiscountEuro] = useState("0");
   const [notes, setNotes] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PayMethod>("CASH");
+  const [payModalOpen, setPayModalOpen] = useState(false);
   const [memberId, setMemberId] = useState("");
   const [enteredSecretCode, setEnteredSecretCode] = useState("");
   const [receiptEmail, setReceiptEmail] = useState("");
@@ -422,6 +423,7 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
     setDiscountEuro("0");
     setNotes("");
     setEnteredSecretCode("");
+    setPayModalOpen(false);
     notify(bn ? `অর্ডার ${order.orderNumber} সম্পন্ন হয়েছে।` : `Order ${order.orderNumber} completed.`);
   };
 
@@ -609,209 +611,366 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
         ))}
       </div>
 
-      {/* POS CHECKOUT */}
+      {/* SELF-ORDER TOUCHSCREEN POS (Inspired by Reference Layout) */}
       {subTab === "pos" && (
-        <div style={{ display: "grid", gap: 18, gridTemplateColumns: "minmax(0, 1fr) minmax(300px, 370px)", alignItems: "start" }}>
-          <div style={{ display: "grid", gap: 12 }}>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 6, background: "#fff", border: "1px solid #d6d3d1", borderRadius: 10, padding: "6px 10px", flex: "1 1 200px" }}>
-                <Search size={15} color="#78716c" />
-                <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search product or SKU..." style={{ border: "none", outline: "none", width: "100%", fontSize: "0.85rem" }} />
-              </div>
-              {["All", "Hot Food", "Snacks", "Drinks", "Retail"].map(c => (
-                <button key={c} type="button" onClick={() => setCatFilter(c)} className={`button ${catFilter === c ? "button-dark" : "admin-secondary"}`} style={{ fontSize: "0.75rem", padding: "6px 11px" }}>
-                  {c}
-                </button>
-              ))}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "minmax(280px, 370px) minmax(0, 1fr)",
+            minHeight: 540,
+            borderRadius: 16,
+            overflow: "hidden",
+            boxShadow: "0 18px 40px rgba(15, 23, 42, 0.18)",
+            border: "1px solid #d6d3d1",
+          }}
+        >
+          {/* LEFT: Golden-Amber Receipt Panel */}
+          <aside style={{ display: "flex", flexDirection: "column", background: "#f7c548", color: "#1c1917" }}>
+            <div style={{ background: "#f43f5e", color: "#fff", padding: "12px 16px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <b style={{ fontSize: "0.95rem" }}>{bn ? "ওয়াকিং কাস্টমার · সেল্ফ অর্ডার" : "Walking Customer · Self Order"}</b>
+              <span style={{ fontSize: "0.75rem", background: "rgba(255,255,255,0.22)", padding: "2px 8px", borderRadius: 999 }}>
+                {cart.length} items
+              </span>
             </div>
-            <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))" }}>
-              {filteredProducts.map(p => (
-                <div key={p.id} style={{ background: "#fff", border: "1px solid #e7e5e4", borderRadius: 14, padding: 14, display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 10 }}>
-                  <div>
-                    <div style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
-                      <b style={{ fontSize: "0.92rem" }}>{p.name}</b>
-                      <b style={{ color: "#14532d" }}>{formatEuroFromCents(p.sellingPriceCents)}</b>
-                    </div>
-                    <small style={{ color: "#78716c" }}>{p.sku} · per {p.isWeightBased ? `${p.pricingStepQty} g` : "pc"} · stock: {p.stockQty}</small>
-                  </div>
-                  {p.isWeightBased ? (
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                      {WEIGHT_PRESETS.map(g => (
-                        <button key={g} type="button" onClick={() => addCartItem(p, g)} style={{ border: "1px solid #bbf7d0", background: "#f0fdf4", color: "#14532d", borderRadius: 7, padding: "5px 8px", fontSize: "0.72rem", fontWeight: 700, cursor: "pointer" }}>
-                          {g === 1000 ? "1kg" : `${g}g`}
-                        </button>
-                      ))}
-                    </div>
+
+            <div style={{ padding: "12px 16px", borderBottom: "1px solid rgba(28,25,23,0.12)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <b style={{ fontSize: "1.05rem" }}># {lastOrder?.orderNumber ?? `MK-${String(orders.length + 1).padStart(4, "0")}`}</b>
+              <button
+                type="button"
+                onClick={() => { setCart([]); setLastOrder(null); setErr(""); }}
+                title="Clear cart"
+                style={{ border: "none", background: "rgba(28,25,23,0.12)", color: "#1c1917", borderRadius: 8, padding: "5px 10px", fontSize: "0.72rem", fontWeight: 700, cursor: "pointer" }}
+              >
+                {bn ? "ক্লিয়ার" : "Clear"}
+              </button>
+            </div>
+
+            <div style={{ flex: 1, overflowY: "auto", padding: "8px 12px" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem" }}>
+                <thead>
+                  <tr style={{ borderBottom: "1px solid rgba(28,25,23,0.2)", textAlign: "left", fontSize: "0.72rem" }}>
+                    <th style={{ padding: "5px 2px" }}>Name</th>
+                    <th style={{ padding: "5px 2px", textAlign: "center" }}>Qty</th>
+                    <th style={{ padding: "5px 2px", textAlign: "right" }}>Total</th>
+                    <th style={{ width: 22 }} />
+                  </tr>
+                </thead>
+                <tbody>
+                  {cart.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} style={{ textAlign: "center", padding: "36px 8px", color: "rgba(28,25,23,0.6)", fontWeight: 600 }}>
+                        {bn ? "ডান পাশ থেকে খাবারে ট্যাপ করুন" : "Tap an item on the right to start"}
+                      </td>
+                    </tr>
                   ) : (
-                    <button type="button" onClick={() => addCartItem(p)} className="button button-dark" style={{ width: "100%", fontSize: "0.78rem" }}>
-                      <Plus size={14} /> Add
-                    </button>
+                    cart.map((item, idx) => (
+                      <tr key={item.product.id} style={{ borderBottom: "1px solid rgba(28,25,23,0.1)" }}>
+                        <td style={{ padding: "7px 2px", fontWeight: 700 }}>{item.product.name}</td>
+                        <td style={{ padding: "7px 2px", textAlign: "center" }}>
+                          <input
+                            type="number"
+                            min={1}
+                            value={item.quantity}
+                            onChange={e => setCart(prev => prev.map((x, i) => (i === idx ? { ...x, quantity: Math.max(1, Number(e.target.value) || 1) } : x)))}
+                            style={{ width: 48, textAlign: "center", borderRadius: 6, border: "1px solid rgba(28,25,23,0.25)", background: "rgba(255,255,255,0.75)", fontWeight: 700, fontSize: "0.76rem", padding: "2px" }}
+                          />
+                        </td>
+                        <td style={{ padding: "7px 2px", textAlign: "right", fontWeight: 800 }}>
+                          {formatEuroFromCents(calculateLineTotalCents(item.product.sellingPriceCents, item.product.pricingStepQty, item.quantity))}
+                        </td>
+                        <td style={{ textAlign: "right" }}>
+                          <button type="button" onClick={() => setCart(prev => prev.filter((_, i) => i !== idx))} style={{ border: "none", background: "transparent", cursor: "pointer", color: "#991b1b" }}>
+                            <Trash2 size={13} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))
                   )}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <aside style={{ background: "#fff", border: "1px solid #e7e5e4", borderRadius: 16, padding: 16, display: "grid", gap: 10 }}>
-            <h2 style={{ margin: 0, fontSize: "1rem", color: "#14532d" }}>Cart ({cart.length})</h2>
-            {cart.length === 0 ? (
-              <p style={{ color: "#a8a29e", fontSize: "0.82rem", textAlign: "center", padding: "18px 0" }}>Tap products to add</p>
-            ) : (
-              cart.map((item, idx) => (
-                <div key={item.product.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, background: "#faf8f5", borderRadius: 10, padding: "8px 10px", fontSize: "0.82rem" }}>
-                  <div style={{ flex: 1 }}>
-                    <b>{item.product.name}</b>
-                    <div>
-                      <input type="number" min={1} value={item.quantity} onChange={e => setCart(prev => prev.map((x, i) => (i === idx ? { ...x, quantity: Math.max(1, Number(e.target.value) || 1) } : x)))} style={{ width: 64, padding: "2px 6px", borderRadius: 6, border: "1px solid #d6d3d1", fontSize: "0.75rem" }} />
-                      <span style={{ marginLeft: 4, color: "#78716c" }}>{item.product.isWeightBased ? "g" : "pcs"}</span>
-                    </div>
-                  </div>
-                  <b style={{ color: "#14532d" }}>{formatEuroFromCents(calculateLineTotalCents(item.product.sellingPriceCents, item.product.pricingStepQty, item.quantity))}</b>
-                  <button type="button" onClick={() => setCart(prev => prev.filter((_, i) => i !== idx))} className="icon-danger"><Trash2 size={14} /></button>
-                </div>
-              ))
-            )}
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-              {([
-                { id: "CASH", label: "Cash", icon: Banknote },
-                { id: "CARD", label: "Card", icon: CreditCard },
-                { id: "REVOLUT", label: "Revolut", icon: Building2 },
-                { id: "PAYPAL_FF", label: "PayPal (F&F)", icon: Send },
-                { id: "MEMBER_CODE", label: "Member Code", icon: KeyRound },
-                { id: "PAY_LATER", label: "Pay Later", icon: UserCheck },
-              ] as const).map(({ id, label, icon: Icon }) => (
-                <button
-                  key={id}
-                  type="button"
-                  disabled={id === "PAY_LATER" && !online}
-                  onClick={() => setPaymentMethod(id)}
-                  style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 5, padding: "10px 6px", borderRadius: 10, border: paymentMethod === id ? "2px solid #14532d" : "1px solid #d6d3d1", background: paymentMethod === id ? "#f0fdf4" : "#fff", color: "#14532d", fontSize: "0.78rem", fontWeight: 700, cursor: "pointer" }}
-                >
-                  <Icon size={15} /> {label}
-                </button>
-              ))}
+                </tbody>
+              </table>
             </div>
 
-            {paymentMethod === "REVOLUT" && (
-              <div style={{ background: "#f0f9ff", border: "1px solid #bae6fd", borderRadius: 12, padding: 12, fontSize: "0.76rem", color: "#0c4a6e", display: "grid", gap: 8, textAlign: "center" }}>
-                <b>{bn ? "Revolut / ব্যাংক অ্যাপ পেমেন্ট (QR স্ক্যান করুন):" : "Revolut / Banking App Payment (Scan QR):"}</b>
-                {(revolutLink || sepaQrData) ? (
-                  <>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "center" }}>
-                      {revolutLink && (
-                        <div>
-                          <img src={qrUrl(revolutLink)} alt="Revolut QR Code" style={{ width: 140, height: 140, borderRadius: 8, background: "#fff", padding: 4, border: "1px solid #cbd5e1", margin: "0 auto" }} />
-                          <a href={revolutLink} target="_blank" rel="noreferrer" className="button button-dark" style={{ marginTop: 6, fontSize: "0.74rem", padding: "6px 10px" }}>
-                            Open Revolut (€{amountEuroStr})
-                          </a>
-                        </div>
-                      )}
-                      {sepaQrData && (
-                        <div>
-                          <img src={qrUrl(sepaQrData)} alt="SEPA GiroCode QR" style={{ width: 140, height: 140, borderRadius: 8, background: "#fff", padding: 4, border: "1px solid #cbd5e1", margin: "0 auto" }} />
-                          <small style={{ display: "block", marginTop: 4, fontWeight: 600 }}>SEPA Bank App QR</small>
-                        </div>
-                      )}
-                    </div>
-                    <small>{bn ? "QR স্ক্যান করলে পরিমাণ ও বিবরণ অটো বসে যাবে।" : "Scanning prefills the exact amount & bank details automatically."}</small>
-                  </>
-                ) : (
-                  <small>{bn ? "Admin → Sync & Audit ট্যাবে গিয়ে আপনার Revolut @tag বা IBAN সেট করুন।" : "Set your Revolut @tag or IBAN in Admin → Sync & Audit to display your live QR code."}</small>
-                )}
-              </div>
-            )}
-
-            {paymentMethod === "PAYPAL_FF" && (
-              <div style={{ background: "#f0f9ff", border: "1px solid #bae6fd", borderRadius: 12, padding: 12, fontSize: "0.76rem", color: "#0c4a6e", display: "grid", gap: 8, textAlign: "center" }}>
-                <b>{bn ? "PayPal Friends & Family (QR স্ক্যান করুন):" : "PayPal Friends & Family (Scan QR):"}</b>
-                {paypalLink ? (
-                  <>
-                    <img src={qrUrl(paypalLink)} alt="PayPal QR Code" style={{ width: 150, height: 150, borderRadius: 8, background: "#fff", padding: 4, border: "1px solid #cbd5e1", margin: "0 auto" }} />
-                    <a href={paypalLink} target="_blank" rel="noreferrer" className="button button-dark" style={{ fontSize: "0.76rem", padding: "7px 12px" }}>
-                      Open PayPal (€{amountEuroStr})
-                    </a>
-                    <small>{bn ? "লিংকে গেলে টাকার পরিমাণ আগে থেকেই লেখা থাকবে।" : "Opening the link prefills the exact EUR amount automatically."}</small>
-                  </>
-                ) : (
-                  <small>{bn ? "Admin → Sync & Audit ট্যাবে গিয়ে আপনার PayPal.Me হ্যান্ডেল সেট করুন।" : "Set your PayPal.Me handle in Admin → Sync & Audit to display your live QR code."}</small>
-                )}
-              </div>
-            )}
-
-            {paymentMethod === "MEMBER_CODE" && (
-              <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 10, padding: 10, display: "grid", gap: 6 }}>
-                <small style={{ color: "#14532d", fontWeight: 700 }}>
-                  {bn ? "ক্লাব সদস্যের গোপন কোড লিখুন (বিল সদস্যের বাকি খাতায় যোগ হবে):" : "Enter secret Member Code (bill posts pending to member):"}
-                </small>
-                <input
-                  type="password"
-                  value={enteredSecretCode}
-                  onChange={e => setEnteredSecretCode(e.target.value)}
-                  placeholder="Secret Member Code / PIN"
-                  style={{ padding: "8px 10px", borderRadius: 8, border: "1px solid #86efac", fontSize: "0.9rem", letterSpacing: "0.1em" }}
-                />
-              </div>
-            )}
-
-            {paymentMethod === "PAY_LATER" && (
-              <select value={memberId} onChange={e => setMemberId(e.target.value)} style={{ padding: "8px", borderRadius: 10, border: "1px solid #d6d3d1", fontSize: "0.8rem" }}>
-                <option value="">Select Club Member...</option>
-                {members.map(m => (
-                  <option key={m.id} value={m.id}>{m.memberCode} — {m.fullName} (Avail {formatEuroFromCents(Math.max(0, m.creditLimitCents - m.outstandingCents))})</option>
-                ))}
-              </select>
-            )}
-
-            <div style={{ display: "flex", gap: 6 }}>
-              <input type="number" min="0" step="0.5" value={discountEuro} onChange={e => setDiscountEuro(e.target.value)} placeholder="Disc €" style={{ width: 82, padding: "6px 8px", borderRadius: 8, border: "1px solid #d6d3d1", fontSize: "0.8rem" }} />
-              <input value={notes} onChange={e => setNotes(e.target.value)} placeholder="Order note" style={{ flex: 1, padding: "6px 8px", borderRadius: 8, border: "1px solid #d6d3d1", fontSize: "0.8rem" }} />
-            </div>
-
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "1.05rem", fontWeight: 800, borderTop: "1px solid #e7e5e4", paddingTop: 8 }}>
-              <span>Total</span><span style={{ color: "#14532d" }}>{formatEuroFromCents(totalCents)}</span>
-            </div>
-            {err && <p className="form-error">{err}</p>}
-            <button type="button" disabled={!cart.length} onClick={handleCheckout} className="button button-dark" style={{ width: "100%", padding: "11px" }}>
-              Complete Order ({paymentMethod.replace("_", " ")})
-            </button>
             {lastOrder && (
-              <div style={{ background: "#f0fdf4", border: "1.5px solid #16a34a", borderRadius: 12, padding: 12, display: "grid", gap: 8 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#14532d", fontWeight: 800, fontSize: "0.9rem" }}>
-                  <CheckCircle2 size={18} /> Order Complete · {lastOrder.orderNumber}
+              <div style={{ margin: "0 12px 10px", background: "#f0fdf4", border: "1.5px solid #15803d", borderRadius: 10, padding: 10, display: "grid", gap: 6 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 5, color: "#14532d", fontWeight: 800, fontSize: "0.82rem" }}>
+                  <CheckCircle2 size={16} /> Order Complete · {lastOrder.orderNumber}
                 </div>
-                <small style={{ color: "#166534" }}>
-                  {formatEuroFromCents(lastOrder.totalCents)} · {lastOrder.paymentMethod} ({lastOrder.paymentStatus})
-                  {lastOrder.memberCode ? ` · ${lastOrder.memberCode}` : ""}
-                </small>
-                <input
-                  type="email"
-                  value={receiptEmail}
-                  onChange={e => setReceiptEmail(e.target.value)}
-                  placeholder="Recipient email (optional)"
-                  style={{ padding: "6px 8px", borderRadius: 8, border: "1px solid #86efac", fontSize: "0.78rem", background: "#fff" }}
-                />
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                <div style={{ display: "flex", gap: 6 }}>
                   <button
                     type="button"
                     className="button button-dark"
                     onClick={() => printKioskReceipt({ ...lastOrder, outstandingAfterCents: members.find(m => m.id === lastOrder.memberId)?.outstandingCents })}
-                    style={{ fontSize: "0.75rem", padding: "7px 8px" }}
+                    style={{ flex: 1, fontSize: "0.72rem", padding: "6px" }}
                   >
-                    <Printer size={13} /> Print PDF
+                    <Printer size={12} /> Print
                   </button>
                   <button
                     type="button"
                     className="button admin-secondary"
                     onClick={() => sendOrderEmail(lastOrder)}
-                    style={{ fontSize: "0.75rem", padding: "7px 8px" }}
+                    style={{ flex: 1, fontSize: "0.72rem", padding: "6px" }}
                   >
-                    <Mail size={13} /> Send Email
+                    <Mail size={12} /> Email
                   </button>
                 </div>
               </div>
             )}
+
+            <div style={{ borderTop: "2px solid rgba(28,25,23,0.18)", padding: "12px 16px", background: "rgba(255,255,255,0.22)", display: "grid", gap: 4, fontSize: "0.84rem" }}>
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <span>Sub Total:</span><b>{formatEuroFromCents(subtotalCents)}</b>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span>Discount (€):</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  value={discountEuro}
+                  onChange={e => setDiscountEuro(e.target.value)}
+                  style={{ width: 68, textAlign: "right", borderRadius: 6, border: "1px solid rgba(28,25,23,0.25)", background: "rgba(255,255,255,0.75)", padding: "2px 6px", fontWeight: 700, fontSize: "0.78rem" }}
+                />
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: 4, paddingTop: 6, borderTop: "1px solid rgba(28,25,23,0.2)" }}>
+                <b style={{ fontSize: "1rem" }}>Total:</b>
+                <b style={{ fontSize: "1.9rem", color: "#0f5132", lineHeight: 1 }}>{formatEuroFromCents(totalCents)}</b>
+              </div>
+            </div>
           </aside>
+
+          {/* RIGHT: Big Touch-Friendly Visual Tile Grid + Bottom Action Bar */}
+          <div style={{ display: "flex", flexDirection: "column", background: "linear-gradient(160deg, #8b766c 0%, #6d5c55 55%, #8f7e75 100%)", minWidth: 0 }}>
+            {/* Top Search Bar */}
+            <div style={{ padding: "12px 16px", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", background: "rgba(0,0,0,0.18)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, background: "#fff", borderRadius: 10, padding: "6px 12px", flex: "1 1 180px", maxWidth: 320 }}>
+                <Search size={15} color="#78716c" />
+                <input value={search} onChange={e => setSearch(e.target.value)} placeholder={bn ? "খাবার খুঁজুন…" : "Search item..."} style={{ border: "none", outline: "none", width: "100%", fontSize: "0.85rem" }} />
+              </div>
+              {["All", "Hot Food", "Snacks", "Drinks"].map(c => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setCatFilter(c)}
+                  style={{
+                    border: "none",
+                    borderRadius: 8,
+                    padding: "7px 13px",
+                    fontSize: "0.78rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    background: catFilter === c ? "#06b6d4" : "rgba(255,255,255,0.22)",
+                    color: "#fff",
+                  }}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+
+            {/* Big Touch Tiles (Ideal for 3–5 kiosk items!) */}
+            <div style={{ flex: 1, padding: 20, display: "grid", gap: 18, gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", alignContent: "start" }}>
+              {filteredProducts.map(p => (
+                <div
+                  key={p.id}
+                  style={{
+                    borderRadius: 14,
+                    overflow: "hidden",
+                    background: "#fff",
+                    boxShadow: "0 10px 24px rgba(0,0,0,0.22)",
+                    display: "flex",
+                    flexDirection: "column",
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => addCartItem(p)}
+                    style={{
+                      border: "none",
+                      background: "#faf8f5",
+                      padding: "20px 12px 14px",
+                      cursor: "pointer",
+                      display: "grid",
+                      gap: 6,
+                      justifyItems: "center",
+                      textAlign: "center",
+                    }}
+                  >
+                    <span style={{ fontSize: "2.3rem", lineHeight: 1 }}>
+                      {p.category === "Drinks" ? "☕" : p.category === "Hot Food" ? "🍛" : "🥟"}
+                    </span>
+                    <b style={{ fontSize: "1.1rem", color: "#14532d" }}>{formatEuroFromCents(p.sellingPriceCents)}</b>
+                    <small style={{ color: "#78716c", fontSize: "0.7rem" }}>
+                      per {p.isWeightBased ? `${p.pricingStepQty}g` : "pc"} · stock {p.stockQty}
+                    </small>
+                  </button>
+                  {p.isWeightBased && (
+                    <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 3, padding: "4px 6px", background: "#f0fdf4" }}>
+                      {WEIGHT_PRESETS.map(g => (
+                        <button
+                          key={g}
+                          type="button"
+                          onClick={() => addCartItem(p, g)}
+                          style={{ border: "1px solid #86efac", background: "#fff", color: "#14532d", borderRadius: 5, padding: "2px 6px", fontSize: "0.68rem", fontWeight: 700, cursor: "pointer" }}
+                        >
+                          {g === 1000 ? "1kg" : `${g}g`}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => addCartItem(p)}
+                    style={{
+                      border: "none",
+                      background: "#06b6d4",
+                      color: "#fff",
+                      fontWeight: 800,
+                      fontSize: "0.86rem",
+                      padding: "10px 8px",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {p.name}
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {/* Bottom Action Dock */}
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "stretch", justifyContent: "space-between", background: "rgba(0,0,0,0.32)", borderTop: "1px solid rgba(255,255,255,0.15)" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, padding: "10px 14px" }}>
+                <button
+                  type="button"
+                  disabled={!cart.length}
+                  onClick={() => setPayModalOpen(true)}
+                  style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, minWidth: 86, padding: "10px 14px", borderRadius: 10, border: "none", background: cart.length ? "#16a34a" : "#64748b", color: "#fff", fontWeight: 800, fontSize: "0.82rem", cursor: cart.length ? "pointer" : "not-allowed" }}
+                >
+                  <Banknote size={20} /> {bn ? "পেমেন্ট করুন" : "Pay Now"}
+                </button>
+                <button
+                  type="button"
+                  disabled={!lastOrder}
+                  onClick={() => lastOrder && printKioskReceipt({ ...lastOrder, outstandingAfterCents: members.find(m => m.id === lastOrder.memberId)?.outstandingCents })}
+                  style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, minWidth: 78, padding: "10px 12px", borderRadius: 10, border: "none", background: "rgba(255,255,255,0.16)", color: "#fff", fontWeight: 700, fontSize: "0.78rem", cursor: "pointer" }}
+                >
+                  <Printer size={18} /> Print
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setCart([]); setErr(""); }}
+                  style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, minWidth: 78, padding: "10px 12px", borderRadius: 10, border: "none", background: "rgba(255,255,255,0.16)", color: "#fff", fontWeight: 700, fontSize: "0.78rem", cursor: "pointer" }}
+                >
+                  <Trash2 size={18} /> Clear
+                </button>
+              </div>
+              <div style={{ background: "#06b6d4", color: "#fff", padding: "12px 20px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minWidth: 112 }}>
+                <b style={{ fontSize: "1.05rem" }}>{formatEuroFromCents(totalCents)}</b>
+                <small style={{ fontSize: "0.7rem", opacity: 0.9 }}>{online ? "ONLINE" : `OFFLINE (${syncQueue.length})`}</small>
+              </div>
+            </div>
+          </div>
+
+          {/* Direct Self-Order Payment Modal */}
+          {payModalOpen && (
+            <div className="modal-backdrop doc-modal-backdrop" onMouseDown={e => e.target === e.currentTarget && setPayModalOpen(false)}>
+              <div className="doc-modal" style={{ width: "min(480px, 94vw)", display: "grid", gap: 12 }}>
+                <div className="doc-toolbar">
+                  <h2 style={{ margin: 0, color: "#14532d", fontSize: "1.1rem" }}>
+                    {bn ? "পেমেন্ট পদ্ধতি বেছে নিন" : "Choose Payment Method"} · {formatEuroFromCents(totalCents)}
+                  </h2>
+                  <button type="button" className="icon-button" onClick={() => setPayModalOpen(false)} aria-label="Close">×</button>
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                  {([
+                    { id: "REVOLUT", label: "Revolut / Bank QR", icon: Building2 },
+                    { id: "PAYPAL_FF", label: "PayPal (F&F) QR", icon: Send },
+                    { id: "CASH", label: "Cash", icon: Banknote },
+                    { id: "CARD", label: "Card", icon: CreditCard },
+                    { id: "MEMBER_CODE", label: "Member Code", icon: KeyRound },
+                    { id: "PAY_LATER", label: "Pay Later", icon: UserCheck },
+                  ] as const).map(({ id, label, icon: Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      disabled={id === "PAY_LATER" && !online}
+                      onClick={() => setPaymentMethod(id)}
+                      style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "12px 8px", borderRadius: 10, border: paymentMethod === id ? "2px solid #14532d" : "1px solid #d6d3d1", background: paymentMethod === id ? "#f0fdf4" : "#fff", color: "#14532d", fontSize: "0.82rem", fontWeight: 700, cursor: "pointer" }}
+                    >
+                      <Icon size={16} /> {label}
+                    </button>
+                  ))}
+                </div>
+
+                {paymentMethod === "REVOLUT" && (
+                  <div style={{ background: "#f0f9ff", border: "1px solid #bae6fd", borderRadius: 12, padding: 12, fontSize: "0.78rem", color: "#0c4a6e", display: "grid", gap: 8, textAlign: "center" }}>
+                    <b>{bn ? "Revolut / ব্যাংক অ্যাপ QR:" : "Revolut / Banking App QR:"}</b>
+                    {(revolutLink || sepaQrData) ? (
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "center" }}>
+                        {revolutLink && (
+                          <div>
+                            <img src={qrUrl(revolutLink)} alt="Revolut QR" style={{ width: 145, height: 145, borderRadius: 8, background: "#fff", padding: 4, border: "1px solid #cbd5e1", margin: "0 auto" }} />
+                            <a href={revolutLink} target="_blank" rel="noreferrer" className="button button-dark" style={{ marginTop: 6, fontSize: "0.75rem", padding: "6px 10px" }}>
+                              Open Revolut (€{amountEuroStr})
+                            </a>
+                          </div>
+                        )}
+                        {sepaQrData && (
+                          <div>
+                            <img src={qrUrl(sepaQrData)} alt="SEPA QR" style={{ width: 145, height: 145, borderRadius: 8, background: "#fff", padding: 4, border: "1px solid #cbd5e1", margin: "0 auto" }} />
+                            <small style={{ display: "block", marginTop: 4, fontWeight: 700 }}>SEPA Bank App QR</small>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <small>{bn ? "Admin → Sync & Audit এ আপনার Revolut @tag বা IBAN দিন।" : "Set your Revolut @tag or IBAN in Admin → Sync & Audit."}</small>
+                    )}
+                  </div>
+                )}
+
+                {paymentMethod === "PAYPAL_FF" && (
+                  <div style={{ background: "#f0f9ff", border: "1px solid #bae6fd", borderRadius: 12, padding: 12, fontSize: "0.78rem", color: "#0c4a6e", display: "grid", gap: 8, textAlign: "center" }}>
+                    <b>{bn ? "PayPal Friends & Family QR:" : "PayPal Friends & Family QR:"}</b>
+                    {paypalLink ? (
+                      <>
+                        <img src={qrUrl(paypalLink)} alt="PayPal QR" style={{ width: 155, height: 155, borderRadius: 8, background: "#fff", padding: 4, border: "1px solid #cbd5e1", margin: "0 auto" }} />
+                        <a href={paypalLink} target="_blank" rel="noreferrer" className="button button-dark" style={{ fontSize: "0.76rem", padding: "7px 12px" }}>
+                          Open PayPal (€{amountEuroStr})
+                        </a>
+                      </>
+                    ) : (
+                      <small>{bn ? "Admin → Sync & Audit এ PayPal.Me হ্যান্ডেল দিন।" : "Set your PayPal.Me handle in Admin → Sync & Audit."}</small>
+                    )}
+                  </div>
+                )}
+
+                {paymentMethod === "MEMBER_CODE" && (
+                  <input
+                    type="password"
+                    value={enteredSecretCode}
+                    onChange={e => setEnteredSecretCode(e.target.value)}
+                    placeholder={bn ? "সদস্যের গোপন কোড / PIN লিখুন" : "Enter secret Member Code / PIN"}
+                    style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid #86efac", fontSize: "0.95rem" }}
+                  />
+                )}
+
+                {paymentMethod === "PAY_LATER" && (
+                  <select value={memberId} onChange={e => setMemberId(e.target.value)} style={{ padding: "10px", borderRadius: 10, border: "1px solid #d6d3d1", fontSize: "0.85rem" }}>
+                    <option value="">Select Club Member...</option>
+                    {members.map(m => (
+                      <option key={m.id} value={m.id}>{m.memberCode} — {m.fullName} (Avail {formatEuroFromCents(Math.max(0, m.creditLimitCents - m.outstandingCents))})</option>
+                    ))}
+                  </select>
+                )}
+
+                <input value={notes} onChange={e => setNotes(e.target.value)} placeholder={bn ? "নোট (ঐচ্ছিক)" : "Order note (optional)"} style={{ padding: "8px 10px", borderRadius: 10, border: "1px solid #d6d3d1", fontSize: "0.82rem" }} />
+                {err && <p className="form-error">{err}</p>}
+                <button type="button" onClick={handleCheckout} className="button button-dark" style={{ width: "100%", padding: "12px", fontSize: "0.95rem" }}>
+                  ✓ {bn ? "অর্ডার নিশ্চিত করুন" : "Confirm & Complete Order"} ({formatEuroFromCents(totalCents)})
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
