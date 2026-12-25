@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Banknote, BarChart3, Building2, Calendar, CheckCircle2, CreditCard, Download, Edit3, KeyRound,
-  LayoutDashboard, Mail, Package, Plus, Printer, RefreshCw, RotateCcw, Search, Shield,
+  LayoutDashboard, Lock, LogOut, Mail, Package, Plus, Printer, RefreshCw, RotateCcw, Search, Shield,
   ShoppingBag, Send, Trash2, UserCheck, UserPlus, Users, Wifi, WifiOff,
 } from "lucide-react";
 import { doc, setDoc } from "firebase/firestore";
@@ -228,8 +228,20 @@ const loadLS = <T,>(key: string, fallback: T): T => {
   }
 };
 
-export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
-  const { user, locale } = useApp();
+const WATERMARK_SVG = `url("data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="260" height="160" viewBox="0 0 260 160"><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" transform="rotate(-24 130 80)" fill="#14532d" fill-opacity="0.065" font-family="Georgia, serif" font-size="24" font-weight="700" letter-spacing="2">Musafir Cafe</text></svg>`,
+)}")`;
+
+export function MusafirKioskTab({
+  notify,
+  kioskOnly = false,
+  onOpenAdminLogin,
+}: {
+  notify: (msg: string) => void;
+  kioskOnly?: boolean;
+  onOpenAdminLogin?: () => void;
+}) {
+  const { user, locale, logout } = useApp();
   const bn = locale === "bn";
   const isManager = user?.role === "admin";
   const cashierName = user?.name || "Musafir Staff";
@@ -841,21 +853,34 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
   }, [isManager, subTab]);
 
   return (
-    <main className="interior-page" style={{ maxWidth: 1380, margin: "0 auto", padding: "18px 16px 40px" }}>
+    <main
+      className="interior-page"
+      style={{
+        maxWidth: kioskOnly ? "100%" : 1380,
+        minHeight: kioskOnly ? "100vh" : undefined,
+        margin: "0 auto",
+        padding: kioskOnly ? "12px 14px 16px" : "18px 16px 40px",
+        backgroundColor: kioskOnly ? "#faf8f5" : undefined,
+        backgroundImage: WATERMARK_SVG,
+        backgroundRepeat: "repeat",
+      }}
+    >
       {/* Kiosk Header Bar (Musafir Cafe Design System + Shared Auth) */}
-      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12, background: "linear-gradient(135deg, #0f3d21 0%, #14532d 65%, #1d6b3b 100%)", color: "#fff", borderRadius: 20, padding: "14px 20px", marginBottom: 16, border: "1px solid rgba(180,138,62,0.45)", boxShadow: "0 12px 30px rgba(20,83,45,0.2)" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12, background: "linear-gradient(135deg, #0f3d21 0%, #14532d 65%, #1d6b3b 100%)", color: "#fff", borderRadius: 20, padding: "12px 18px", marginBottom: kioskOnly && !isManager ? 12 : 16, border: "1px solid rgba(180,138,62,0.45)", boxShadow: "0 12px 30px rgba(20,83,45,0.2)" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <img
             src="/images/musafir-traveler-logo.png"
             alt="Musafir Cafe Logo"
-            style={{ width: 46, height: 46, objectFit: "contain", borderRadius: 12, background: "rgba(255,255,255,0.12)", padding: 4, border: "1px solid rgba(212,168,79,0.5)" }}
+            style={{ width: 44, height: 44, objectFit: "contain", borderRadius: 12, background: "rgba(255,255,255,0.12)", padding: 4, border: "1px solid rgba(212,168,79,0.5)" }}
           />
           <div>
-            <h1 style={{ margin: 0, fontSize: "1.25rem", color: "#fff", fontFamily: "inherit" }}>
+            <h1 style={{ margin: 0, fontSize: "1.22rem", color: "#fff", fontFamily: "inherit" }}>
               {bn ? "মুসাফির ক্যাফে · কিয়স্ক POS" : "Musafir Cafe · Kiosk POS"}
             </h1>
             <small style={{ color: "#fde68a", fontFamily: "inherit" }}>
-              {bn ? "হামবুর্গ কমিউনিটি সেল্ফ-অর্ডার ও ক্লাব কিয়স্ক" : "Hamburg Community Self-Order & Club Kiosk"} · {cashierName} ({user?.role ?? "guest"})
+              {kioskOnly && !isManager
+                ? (bn ? "সেল্ফ-অর্ডার কিয়স্ক · খাবার বেছে নিয়ে অর্ডার করুন" : "Self-Order Kiosk · Tap any item to order")
+                : `${bn ? "হামবুর্গ কমিউনিটি সেল্ফ-অর্ডার ও ক্লাব কিয়স্ক" : "Hamburg Community Self-Order & Club Kiosk"} · ${cashierName} (${user?.role ?? "guest"})`}
             </small>
           </div>
         </div>
@@ -869,23 +894,47 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
             {online ? "ONLINE" : "OFFLINE"}
             {syncQueue.length > 0 ? ` · ${syncQueue.length} queued` : ""}
           </button>
+          {isManager ? (
+            <button
+              type="button"
+              onClick={() => {
+                setSubTab("pos");
+                void logout();
+              }}
+              style={{ display: "inline-flex", alignItems: "center", gap: 5, border: "1px solid rgba(212,168,79,0.7)", borderRadius: 999, padding: "6px 13px", fontSize: "0.75rem", fontWeight: 700, cursor: "pointer", background: "#b48a3e", color: "#1c1917" }}
+            >
+              <LogOut size={13} /> {bn ? "লগআউট" : "Exit Admin"}
+            </button>
+          ) : (
+            onOpenAdminLogin && (
+              <button
+                type="button"
+                onClick={onOpenAdminLogin}
+                style={{ display: "inline-flex", alignItems: "center", gap: 5, border: "1px solid rgba(255,255,255,0.3)", borderRadius: 999, padding: "6px 13px", fontSize: "0.75rem", fontWeight: 700, cursor: "pointer", background: "rgba(255,255,255,0.12)", color: "#fef3c7" }}
+              >
+                <Lock size={13} /> {bn ? "অ্যাডমিন" : "Admin"}
+              </button>
+            )
+          )}
         </div>
       </div>
 
-      {/* Sub-Navigation */}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 18 }}>
-        {subNav.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setSubTab(id)}
-            className={`button ${subTab === id ? "button-dark" : "admin-secondary"}`}
-            style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.8rem", padding: "8px 14px" }}
-          >
-            <Icon size={14} /> {label}
-          </button>
-        ))}
-      </div>
+      {/* Sub-Navigation (Hidden on customer-only tablet kiosk mode unless Admin is signed in) */}
+      {(!kioskOnly || isManager) && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 18 }}>
+          {subNav.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setSubTab(id)}
+              className={`button ${subTab === id ? "button-dark" : "admin-secondary"}`}
+              style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.8rem", padding: "8px 14px" }}
+            >
+              <Icon size={14} /> {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* SELF-ORDER TOUCHSCREEN POS (Musafir Cafe Brand Theme) */}
       {subTab === "pos" && (
@@ -1050,7 +1099,7 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
           </aside>
 
           {/* RIGHT: Musafir Heritage Touch Tile Grid + Bottom Action Dock */}
-          <div style={{ display: "flex", flexDirection: "column", background: "#faf8f5", minWidth: 0 }}>
+          <div style={{ display: "flex", flexDirection: "column", backgroundColor: "#faf8f5", backgroundImage: WATERMARK_SVG, backgroundRepeat: "repeat", minWidth: 0 }}>
             {/* Top Search & Category Bar */}
             <div style={{ padding: "12px 16px", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", background: "#fff", borderBottom: "1px solid #e7e0d2" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6, background: "#faf8f5", border: "1px solid #d6cbb5", borderRadius: 999, padding: "6px 14px", flex: "1 1 180px", maxWidth: 320 }}>

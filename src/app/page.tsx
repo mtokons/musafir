@@ -45,6 +45,16 @@ export default function HomePage() {
   const [toast, setToast] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [kioskOnlyMode, setKioskOnlyMode] = useState(false);
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("kiosk") === "1") {
+        setKioskOnlyMode(true);
+        setTab("kiosk");
+      }
+    }
+  }, [setTab]);
   const [budgetInput, setBudgetInput] = useState("6");
   const [budgetCents, setBudgetCents] = useState<number | null>(null);
   const [budgetError, setBudgetError] = useState("");
@@ -67,6 +77,16 @@ export default function HomePage() {
     { id: "kiosk", label: locale === "bn" ? "কিয়স্ক POS" : "Kiosk POS" },
     ...(user?.role === "admin" ? [{ id: "admin" as const, label: t("admin") }] : []),
   ];
+
+  if (kioskOnlyMode) {
+    return (
+      <div className="site-shell" style={{ minHeight: "100vh", background: "#faf8f5" }}>
+        <MusafirKioskTab notify={notify} kioskOnly onOpenAdminLogin={() => setAuthOpen(true)} />
+        {authOpen && <AuthModal onClose={() => setAuthOpen(false)} notify={notify} />}
+        {toast && <div className="toast">{toast}</div>}
+      </div>
+    );
+  }
 
   return (
     <div className="site-shell">
@@ -152,7 +172,7 @@ export default function HomePage() {
       {tab === "custom" && <CustomMenuPage onCart={() => setCartOpen(true)} onWishlist={() => setTab("wishlist")} notify={notify} />}
       {tab === "orders" && <BuyerOrders onLogin={() => setAuthOpen(true)} onMenu={openMenuBook} />}
       {tab === "seller" && <SellerPage onLogin={() => setAuthOpen(true)} notify={notify} />}
-      {tab === "kiosk" && <MusafirKioskTab notify={notify} />}
+      {tab === "kiosk" && <MusafirKioskTab notify={notify} onOpenAdminLogin={() => setAuthOpen(true)} />}
       {tab === "admin" && <AdminPage onLogin={() => setAuthOpen(true)} notify={notify} />}
 
       <footer className="footer">
