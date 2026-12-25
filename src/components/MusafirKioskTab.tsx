@@ -251,6 +251,9 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
   const [lastOrder, setLastOrder] = useState<KioskOrder | null>(null);
   const [proofRef, setProofRef] = useState("");
   const [proofImage, setProofImage] = useState<string>("");
+  const [weightProduct, setWeightProduct] = useState<KioskProduct | null>(null);
+  const [customWeightInput, setCustomWeightInput] = useState("");
+  const [weightErr, setWeightErr] = useState("");
   const [err, setErr] = useState("");
   const [payConfig, setPayConfig] = useState<KioskPayConfig>(DEFAULT_PAY_CONFIG);
 
@@ -381,6 +384,31 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
       if (idx >= 0) return prev.map((i, k) => (k === idx ? { ...i, quantity: i.quantity + addQty } : i));
       return [...prev, { product, quantity: addQty }];
     });
+  };
+
+  const openWeightModal = (product: KioskProduct) => {
+    setWeightProduct(product);
+    setCustomWeightInput(String(product.pricingStepQty));
+    setWeightErr("");
+  };
+
+  const confirmWeightAdd = (e?: FormEvent) => {
+    if (e) e.preventDefault();
+    if (!weightProduct) return;
+    const minGrams = weightProduct.pricingStepQty;
+    const grams = Math.round(Number(customWeightInput));
+    if (!Number.isFinite(grams) || grams < minGrams) {
+      setWeightErr(
+        bn
+          ? `সর্বনিম্ন অর্ডার ${minGrams} গ্রাম (${formatEuroFromCents(weightProduct.sellingPriceCents)})।`
+          : `Minimum order is ${minGrams} g (${formatEuroFromCents(weightProduct.sellingPriceCents)}).`,
+      );
+      return;
+    }
+    addCartItem(weightProduct, grams);
+    setWeightProduct(null);
+    setCustomWeightInput("");
+    setWeightErr("");
   };
 
   const subtotalCents = cart.reduce((s, i) => s + calculateLineTotalCents(i.product.sellingPriceCents, i.product.pricingStepQty, i.quantity), 0);
@@ -847,13 +875,25 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
                       <tr key={item.product.id} style={{ borderBottom: "1px solid #e7e0d2" }}>
                         <td style={{ padding: "8px 2px", fontWeight: 700, color: "#1c1917" }}>{item.product.name}</td>
                         <td style={{ padding: "8px 2px", textAlign: "center" }}>
-                          <input
-                            type="number"
-                            min={1}
-                            value={item.quantity}
-                            onChange={e => setCart(prev => prev.map((x, i) => (i === idx ? { ...x, quantity: Math.max(1, Number(e.target.value) || 1) } : x)))}
-                            style={{ width: 52, textAlign: "center", borderRadius: 6, border: "1px solid #c9bda6", background: "#fff", fontWeight: 700, fontSize: "0.78rem", padding: "3px" }}
-                          />
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                            <input
+                              type="number"
+                              min={item.product.isWeightBased ? item.product.pricingStepQty : 1}
+                              value={item.quantity}
+                              onChange={e => {
+                                const val = Number(e.target.value);
+                                setCart(prev => prev.map((x, i) => (i === idx ? { ...x, quantity: Number.isFinite(val) && val > 0 ? Math.round(val) : 1 } : x)));
+                              }}
+                              onBlur={() => {
+                                const minQty = item.product.isWeightBased ? item.product.pricingStepQty : 1;
+                                if (item.quantity < minQty) {
+                                  setCart(prev => prev.map((x, i) => (i === idx ? { ...x, quantity: minQty } : x)));
+                                }
+                              }}
+                              style={{ width: item.product.isWeightBased ? 60 : 48, textAlign: "center", borderRadius: 6, border: "1px solid #c9bda6", background: "#fff", fontWeight: 700, fontSize: "0.78rem", padding: "3px" }}
+                            />
+                            {item.product.isWeightBased && <span style={{ fontSize: "0.7rem", color: "#78716c", fontWeight: 700 }}>g</span>}
+                          </div>
                         </td>
                         <td style={{ padding: "8px 2px", textAlign: "right", fontWeight: 800, color: "#14532d" }}>
                           {formatEuroFromCents(calculateLineTotalCents(item.product.sellingPriceCents, item.product.pricingStepQty, item.quantity))}
@@ -916,17 +956,19 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
               <div style={{ display: "flex", justifyContent: "space-between", color: "#57534e" }}>
                 <span>{bn ? "সাবটোটাল:" : "Sub Total:"}</span><b>{formatEuroFromCents(subtotalCents)}</b>
               </div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", color: "#57534e" }}>
-                <span>{bn ? "ডিসকাউন্ট (€):" : "Discount (€):"}</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.5"
-                  value={discountEuro}
-                  onChange={e => setDiscountEuro(e.target.value)}
-                  style={{ width: 70, textAlign: "right", borderRadius: 6, border: "1px solid #d6cbb5", background: "#faf8f5", padding: "2px 6px", fontWeight: 700, fontSize: "0.78rem" }}
-                />
-              </div>
+              {isManager && (
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", color: "#57534e" }}>
+                  <span>{bn ? "ডিসকাউন্ট (€):" : "Discount (€):"}</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    value={discountEuro}
+                    onChange={e => setDiscountEuro(e.target.value)}
+                    style={{ width: 70, textAlign: "right", borderRadius: 6, border: "1px solid #d6cbb5", background: "#faf8f5", padding: "2px 6px", fontWeight: 700, fontSize: "0.78rem" }}
+                  />
+                </div>
+              )}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: 4, paddingTop: 7, borderTop: "1.5px solid #14532d" }}>
                 <b style={{ fontSize: "1rem", color: "#1c1917" }}>{bn ? "সর্বমোট:" : "Total:"}</b>
                 <b style={{ fontSize: "1.85rem", color: "#14532d", lineHeight: 1 }}>{formatEuroFromCents(totalCents)}</b>
@@ -964,86 +1006,58 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
               ))}
             </div>
 
-            {/* Big Touch Tiles with In-Cart Count Badge */}
-            <div style={{ flex: 1, padding: 20, display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fill, minmax(185px, 1fr))", alignContent: "start" }}>
+            {/* Big, Clean Product Cards (Customer sees only Product & Price before buy) */}
+            <div style={{ flex: 1, padding: 22, display: "grid", gap: 20, gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", alignContent: "start" }}>
               {filteredProducts.map(p => {
                 const inCart = cart.find(c => c.product.id === p.id);
                 return (
-                  <div
+                  <button
                     key={p.id}
+                    type="button"
+                    onClick={() => (p.isWeightBased ? openWeightModal(p) : addCartItem(p))}
                     style={{
                       position: "relative",
-                      borderRadius: 18,
+                      borderRadius: 20,
                       overflow: "hidden",
                       background: "#fff",
-                      border: inCart ? "2px solid #14532d" : "1px solid #e2dac9",
-                      boxShadow: inCart ? "0 10px 24px rgba(20,83,45,0.18)" : "0 4px 14px rgba(28,25,23,0.06)",
+                      border: inCart ? "2.5px solid #14532d" : "1.5px solid #e2dac9",
+                      boxShadow: inCart ? "0 12px 28px rgba(20,83,45,0.2)" : "0 6px 18px rgba(28,25,23,0.08)",
                       display: "flex",
                       flexDirection: "column",
+                      padding: 0,
+                      cursor: "pointer",
+                      textAlign: "left",
+                      fontFamily: "inherit",
                       transition: "transform 0.15s ease, box-shadow 0.15s ease",
                     }}
                   >
                     {inCart && (
-                      <span style={{ position: "absolute", top: 10, right: 10, background: "#b48a3e", color: "#fff", borderRadius: 999, padding: "2px 8px", fontSize: "0.7rem", fontWeight: 800, zIndex: 2 }}>
+                      <span style={{ position: "absolute", top: 12, right: 12, background: "#b48a3e", color: "#fff", borderRadius: 999, padding: "4px 10px", fontSize: "0.78rem", fontWeight: 800, zIndex: 2, boxShadow: "0 2px 8px rgba(0,0,0,0.2)" }}>
                         {inCart.quantity}{p.isWeightBased ? "g" : "×"}
                       </span>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => addCartItem(p)}
-                      style={{
-                        border: "none",
-                        background: "#fffdf9",
-                        padding: 0,
-                        cursor: "pointer",
-                        display: "grid",
-                        justifyItems: "center",
-                        textAlign: "center",
-                      }}
-                    >
-                      <img
-                        src={resolveKioskImage(p)}
-                        alt={p.name}
-                        style={{ width: "100%", height: 132, objectFit: "cover", display: "block" }}
-                      />
-                      <div style={{ padding: "8px 10px 6px", display: "grid", gap: 2 }}>
-                        <b style={{ fontSize: "1.1rem", color: "#14532d" }}>{formatEuroFromCents(p.sellingPriceCents)}</b>
-                        <small style={{ color: "#78716c", fontSize: "0.7rem" }}>
-                          per {p.isWeightBased ? `${p.pricingStepQty}g` : "pc"} · {bn ? "স্টক" : "stock"} {p.stockQty}
-                        </small>
+                    <img
+                      src={resolveKioskImage(p)}
+                      alt={p.name}
+                      style={{ width: "100%", height: 185, objectFit: "cover", display: "block" }}
+                    />
+                    <div style={{ width: "100%", padding: "14px 16px 16px", background: "#fff", display: "flex", flexDirection: "column", gap: 6, flex: 1 }}>
+                      <b style={{ fontSize: "1.12rem", color: "#1c1917", lineHeight: 1.25 }}>{p.name}</b>
+                      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8, marginTop: "auto" }}>
+                        <b style={{ fontSize: "1.35rem", color: "#14532d" }}>
+                          {formatEuroFromCents(p.sellingPriceCents)}
+                          {p.isWeightBased && (
+                            <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "#78716c" }}> / {p.pricingStepQty}g</span>
+                          )}
+                        </b>
+                        {p.isWeightBased && (
+                          <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "#14532d", background: "#f0fdf4", border: "1px solid #86efac", borderRadius: 999, padding: "2px 8px" }}>
+                            {bn ? "ওজন দিন" : "Enter g"}
+                          </span>
+                        )}
                       </div>
-                    </button>
-                    {p.isWeightBased && (
-                      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 4, padding: "6px 6px", background: "#f0fdf4", borderTop: "1px solid #dcfce7" }}>
-                        {WEIGHT_PRESETS.map(g => (
-                          <button
-                            key={g}
-                            type="button"
-                            onClick={() => addCartItem(p, g)}
-                            style={{ border: "1px solid #86efac", background: "#fff", color: "#14532d", borderRadius: 6, padding: "3px 7px", fontSize: "0.68rem", fontWeight: 700, cursor: "pointer" }}
-                          >
-                            {g === 1000 ? "1kg" : `${g}g`}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => addCartItem(p)}
-                      style={{
-                        border: "none",
-                        background: "#14532d",
-                        color: "#fff",
-                        fontWeight: 700,
-                        fontSize: "0.9rem",
-                        padding: "11px 10px",
-                        cursor: "pointer",
-                        fontFamily: "inherit",
-                      }}
-                    >
-                      {p.name}
-                    </button>
-                  </div>
+                    </div>
+                  </button>
                 );
               })}
             </div>
@@ -1081,6 +1095,122 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
               </div>
             </div>
           </div>
+
+          {/* Custom Weight Input Modal (e.g. Chola Bhuna: 137g, 267g, min 50g) */}
+          {weightProduct && (() => {
+            const minG = weightProduct.pricingStepQty;
+            const parsedG = Math.round(Number(customWeightInput));
+            const validG = Number.isFinite(parsedG) && parsedG >= minG;
+            const previewCents = validG
+              ? calculateLineTotalCents(weightProduct.sellingPriceCents, weightProduct.pricingStepQty, parsedG)
+              : 0;
+            return (
+              <div className="modal-backdrop doc-modal-backdrop" onMouseDown={e => e.target === e.currentTarget && setWeightProduct(null)}>
+                <form className="doc-modal" onSubmit={confirmWeightAdd} style={{ width: "min(430px, 94vw)", display: "grid", gap: 14 }}>
+                  <div className="doc-toolbar">
+                    <h2 style={{ margin: 0, color: "#14532d", fontSize: "1.15rem" }}>{weightProduct.name}</h2>
+                    <button type="button" className="icon-button" onClick={() => setWeightProduct(null)} aria-label="Close">×</button>
+                  </div>
+
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, background: "#faf8f5", borderRadius: 14, padding: 10, border: "1px solid #e2dac9" }}>
+                    <img
+                      src={resolveKioskImage(weightProduct)}
+                      alt={weightProduct.name}
+                      style={{ width: 82, height: 82, objectFit: "cover", borderRadius: 12, flexShrink: 0 }}
+                    />
+                    <div style={{ display: "grid", gap: 4 }}>
+                      <b style={{ fontSize: "1.25rem", color: "#14532d" }}>
+                        {formatEuroFromCents(weightProduct.sellingPriceCents)} / {minG}g
+                      </b>
+                      <small style={{ color: "#57534e", fontWeight: 600 }}>
+                        {bn ? `সর্বনিম্ন অর্ডার: ${minG} গ্রাম` : `Minimum order: ${minG} g`}
+                      </small>
+                    </div>
+                  </div>
+
+                  <div style={{ display: "grid", gap: 6 }}>
+                    <label style={{ fontWeight: 700, fontSize: "0.9rem", color: "#1c1917" }}>
+                      {bn ? "মোট ওজন লিখুন (গ্রাম):" : "Enter total weight (grams):"}
+                    </label>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={minG}
+                        step={1}
+                        autoFocus
+                        value={customWeightInput}
+                        onChange={e => {
+                          setCustomWeightInput(e.target.value);
+                          setWeightErr("");
+                        }}
+                        placeholder={bn ? "যেমন: 137 বা 267" : "e.g. 137 or 267"}
+                        style={{
+                          flex: 1,
+                          padding: "14px 16px",
+                          borderRadius: 12,
+                          border: "2px solid #14532d",
+                          fontSize: "1.45rem",
+                          fontWeight: 800,
+                          textAlign: "center",
+                          color: "#14532d",
+                          background: "#fff",
+                        }}
+                      />
+                      <span style={{ fontSize: "1.1rem", fontWeight: 800, color: "#57534e" }}>g</span>
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    {WEIGHT_PRESETS.map(g => (
+                      <button
+                        key={g}
+                        type="button"
+                        onClick={() => { setCustomWeightInput(String(g)); setWeightErr(""); }}
+                        style={{
+                          flex: "1 1 56px",
+                          padding: "8px 6px",
+                          borderRadius: 10,
+                          border: Number(customWeightInput) === g ? "2px solid #14532d" : "1px solid #d6cbb5",
+                          background: Number(customWeightInput) === g ? "#f0fdf4" : "#fff",
+                          color: "#14532d",
+                          fontWeight: 700,
+                          fontSize: "0.82rem",
+                          cursor: "pointer",
+                        }}
+                      >
+                        {g === 1000 ? "1kg" : `${g}g`}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#f0fdf4", border: "1.5px solid #86efac", borderRadius: 12, padding: "12px 16px" }}>
+                    <span style={{ fontWeight: 700, color: "#14532d" }}>
+                      {validG ? `${parsedG} g` : `Min ${minG} g`}
+                    </span>
+                    <b style={{ fontSize: "1.5rem", color: "#14532d" }}>
+                      {validG ? formatEuroFromCents(previewCents) : "—"}
+                    </b>
+                  </div>
+
+                  {weightErr && (
+                    <div style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "8px 12px", fontSize: "0.82rem", fontWeight: 700 }}>
+                      {weightErr}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    className="button button-dark"
+                    style={{ width: "100%", padding: "13px", fontSize: "1rem", fontWeight: 800, background: "#14532d" }}
+                  >
+                    {bn ? "অর্ডারে যোগ করুন" : "Add to Order"}
+                    {validG ? ` · ${formatEuroFromCents(previewCents)}` : ""}
+                  </button>
+                </form>
+              </div>
+            );
+          })()}
 
           {/* Direct Self-Order Payment Modal */}
           {payModalOpen && (
