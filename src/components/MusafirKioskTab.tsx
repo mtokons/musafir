@@ -478,7 +478,11 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
       const isDeferred = paymentMethod === "PAY_LATER" || paymentMethod === "MEMBER_CODE";
       if (paymentMethod === "MEMBER_CODE") {
         if (!verifiedMember) {
-          setErr(bn ? "অর্ডার নিশ্চিত করার আগে 'কোড যাচাই করুন' বাটনে ক্লিক করুন।" : "Please verify the 6-digit Member Code before confirming payment.");
+          const msg = bn
+            ? "অর্ডার নিশ্চিত করার আগে ৬ সংখ্যার মেম্বার PIN লিখে 'যাচাই করুন' বাটনে ক্লিক করুন।"
+            : "Please enter your 6-digit Member PIN and click 'Verify Code' before confirming.";
+          setErr(msg);
+          notify(msg);
           return;
         }
         member = members.find(m => m.id === verifiedMember.id && m.status === "ACTIVE");
@@ -623,10 +627,12 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
       setProofRef("");
       setProofImage("");
       setPayModalOpen(false);
-      notify(bn ? `অর্ডার ${order.orderNumber} সম্পন্ন হয়েছে।` : `Order ${order.orderNumber} completed.`);
+      notify(bn ? `✓ অর্ডার ${order.orderNumber} সম্পন্ন হয়েছে।` : `✓ Order ${order.orderNumber} completed.`);
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Could not complete order.";
-      setErr(bn ? `অর্ডার সম্পন্ন করা যায়নি: ${msg}` : `Could not complete order: ${msg}`);
+      const fullMsg = bn ? `অর্ডার সম্পন্ন করা যায়নি: ${msg}` : `Could not complete order: ${msg}`;
+      setErr(fullMsg);
+      notify(fullMsg);
     }
   };
 
@@ -635,28 +641,33 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
     setVerifyMsg("");
     const code = enteredSecretCode.trim();
     if (!/^\d{6}$/.test(code)) {
+      const msg = bn ? "৬ সংখ্যার সঠিক মেম্বার PIN লিখুন।" : "Please enter a valid 6-digit Member Code PIN.";
       setVerifiedMember(null);
-      setErr(bn ? "৬ সংখ্যার সঠিক মেম্বার PIN লিখুন।" : "Please enter a valid 6-digit Member Code PIN.");
+      setErr(msg);
+      notify(msg);
       return;
     }
     const found = members.find(m => m.secretCode === code && m.status === "ACTIVE");
     if (!found) {
+      const msg = bn ? "কোড মেলেনি বা সদস্য নিষ্ক্রিয়।" : "Member Code not found or inactive.";
       setVerifiedMember(null);
-      setErr(bn ? "কোড মেলেনি বা সদস্য নিষ্ক্রিয়।" : "Member Code not found or inactive.");
+      setErr(msg);
+      notify(msg);
       return;
     }
     const effectiveLimitCents = Math.max(5000, found.depositCents ?? 0, found.creditLimitCents);
     if (found.outstandingCents + totalCents > effectiveLimitCents) {
+      const msg = bn
+        ? `বাকি সীমা অতিক্রম করেছে! সর্বোচ্চ বাকি সীমা ${formatEuroFromCents(effectiveLimitCents)}।`
+        : `Credit limit exceeded! Max allowed due is ${formatEuroFromCents(effectiveLimitCents)}.`;
       setVerifiedMember(null);
-      setErr(
-        bn
-          ? `বাকি সীমা অতিক্রম করেছে! সর্বোচ্চ বাকি সীমা ${formatEuroFromCents(effectiveLimitCents)}।`
-          : `Credit limit exceeded! Max allowed due is ${formatEuroFromCents(effectiveLimitCents)}.`,
-      );
+      setErr(msg);
+      notify(msg);
       return;
     }
     setVerifiedMember(found);
     setVerifyMsg(bn ? "✓ সদস্য যাচাই সম্পন্ন হয়েছে!" : "✓ Member verified!");
+    notify(bn ? `✓ ${found.fullName} যাচাই হয়েছে!` : `✓ Verified: ${found.fullName}`);
   };
 
   const handleProofUpload = (file: File | undefined) => {
@@ -1184,7 +1195,7 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
               ? calculateLineTotalCents(weightProduct.sellingPriceCents, weightProduct.pricingStepQty, parsedG)
               : 0;
             return (
-              <div className="modal-backdrop doc-modal-backdrop" onMouseDown={e => e.target === e.currentTarget && setWeightProduct(null)}>
+              <div className="modal-backdrop doc-modal-backdrop" onClick={e => e.target === e.currentTarget && setWeightProduct(null)}>
                 <form className="doc-modal" onSubmit={confirmWeightAdd} style={{ width: "min(430px, 94vw)", display: "grid", gap: 14 }}>
                   <div className="doc-toolbar">
                     <h2 style={{ margin: 0, color: "#14532d", fontSize: "1.15rem" }}>{weightProduct.name}</h2>
@@ -1293,7 +1304,7 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
 
           {/* Direct Self-Order Payment Modal */}
           {payModalOpen && (
-            <div className="modal-backdrop doc-modal-backdrop" onMouseDown={e => e.target === e.currentTarget && setPayModalOpen(false)}>
+            <div className="modal-backdrop doc-modal-backdrop" onClick={e => e.target === e.currentTarget && setPayModalOpen(false)}>
               <div className="doc-modal" style={{ width: "min(480px, 94vw)", display: "grid", gap: 12 }}>
                 <div className="doc-toolbar">
                   <h2 style={{ margin: 0, color: "#14532d", fontSize: "1.1rem" }}>
@@ -1476,17 +1487,27 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
 
                 <input value={notes} onChange={e => setNotes(e.target.value)} placeholder={bn ? "নোট (ঐচ্ছিক)" : "Order note (optional)"} style={{ padding: "8px 10px", borderRadius: 10, border: "1px solid #d6d3d1", fontSize: "0.82rem" }} />
                 {paymentMethod === "MEMBER_CODE" && !verifiedMember && (
-                  <p style={{ margin: 0, fontSize: "0.78rem", color: "#92400e", fontWeight: 700, textAlign: "center" }}>
+                  <p style={{ margin: 0, fontSize: "0.8rem", color: "#92400e", background: "#fefce8", border: "1px solid #fde047", borderRadius: 8, padding: "6px 10px", fontWeight: 700, textAlign: "center" }}>
                     {bn ? "↑ অর্ডার নিশ্চিত করতে আগে 'যাচাই করুন' বাটনে ক্লিক করুন" : "↑ Please click 'Verify Code' above before confirming"}
                   </p>
                 )}
-                {err && <p className="form-error">{err}</p>}
+                {err && (
+                  <p style={{ margin: 0, fontSize: "0.82rem", color: "#b91c1c", background: "#fef2f2", border: "1.5px solid #fca5a5", borderRadius: 10, padding: "8px 12px", fontWeight: 700, textAlign: "center" }}>
+                    {err}
+                  </p>
+                )}
                 <button
                   type="button"
-                  disabled={paymentMethod === "MEMBER_CODE" && !verifiedMember}
                   onClick={handleCheckout}
                   className="button button-dark"
-                  style={{ width: "100%", padding: "12px", fontSize: "0.95rem", opacity: paymentMethod === "MEMBER_CODE" && !verifiedMember ? 0.45 : 1 }}
+                  style={{
+                    width: "100%",
+                    padding: "13px",
+                    fontSize: "0.96rem",
+                    fontWeight: 800,
+                    background: paymentMethod === "MEMBER_CODE" && !verifiedMember ? "#64748b" : "#14532d",
+                    cursor: "pointer",
+                  }}
                 >
                   ✓ {bn ? "অর্ডার নিশ্চিত করুন" : "Confirm & Complete Order"} ({formatEuroFromCents(totalCents)})
                 </button>
@@ -1496,7 +1517,7 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
 
           {/* Thank You Confirmation Modal + Refresh Gallery */}
           {thankYouOrder && (
-            <div className="modal-backdrop doc-modal-backdrop" onMouseDown={e => e.target === e.currentTarget && resetGalleryForNextOrder()}>
+            <div className="modal-backdrop doc-modal-backdrop" onClick={e => e.target === e.currentTarget && resetGalleryForNextOrder()}>
               <div className="doc-modal" style={{ width: "min(460px, 94vw)", display: "grid", gap: 14, textAlign: "center", padding: "26px 22px" }}>
                 <div style={{ display: "grid", justifyItems: "center", gap: 8 }}>
                   <div style={{ width: 64, height: 64, borderRadius: "50%", background: "#dcfce7", color: "#14532d", display: "grid", placeItems: "center" }}>
