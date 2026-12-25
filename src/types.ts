@@ -1,6 +1,6 @@
 export type Locale = "bn" | "de";
 export type Role = "buyer" | "seller" | "admin";
-export type Tab = "menu" | "book" | "custom" | "wishlist" | "orders" | "seller" | "admin";
+export type Tab = "menu" | "book" | "custom" | "wishlist" | "orders" | "seller" | "admin" | "kiosk";
 export type PaymentStatus = "Pending" | "Completed" | "Cancelled";
 export type CookOrderStatus = "pending" | "accepted" | "preparing" | "ready" | "completed" | "cancelled";
 export type DishAvailability = "available" | "coming_soon" | "out_of_stock";

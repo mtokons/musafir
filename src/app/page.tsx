@@ -21,6 +21,7 @@ import { ShoppingListPanel } from "../components/ShoppingListPanel";
 import { DayWiseSummaryPanel } from "../components/DayWiseSummaryPanel";
 import { HeroSlider } from "../components/HeroSlider";
 import { AdminCenter } from "../components/AdminCenter";
+import { MusafirKioskTab } from "../components/MusafirKioskTab";
 import { MenuBook } from "../components/MenuBook";
 import { DishDetailModal } from "../components/DishDetailModal";
 import { PromoTicker, SpecialSpotlight } from "../components/SpecialSpotlight";
@@ -63,6 +64,7 @@ export default function HomePage() {
     { id: "wishlist", label: t("wishes") },
     ...(user?.role === "buyer" ? [{ id: "orders" as const, label: locale === "bn" ? "আমার অর্ডার" : "Meine Bestellungen" }] : []),
     { id: "seller", label: t("cookPortal") },
+    { id: "kiosk", label: locale === "bn" ? "কিয়স্ক POS" : "Kiosk POS" },
     ...(user?.role === "admin" ? [{ id: "admin" as const, label: t("admin") }] : []),
   ];
 
@@ -150,6 +152,7 @@ export default function HomePage() {
       {tab === "custom" && <CustomMenuPage onCart={() => setCartOpen(true)} onWishlist={() => setTab("wishlist")} notify={notify} />}
       {tab === "orders" && <BuyerOrders onLogin={() => setAuthOpen(true)} onMenu={openMenuBook} />}
       {tab === "seller" && <SellerPage onLogin={() => setAuthOpen(true)} notify={notify} />}
+      {tab === "kiosk" && <MusafirKioskTab notify={notify} />}
       {tab === "admin" && <AdminPage onLogin={() => setAuthOpen(true)} notify={notify} />}
 
       <footer className="footer">

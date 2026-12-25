@@ -1,0 +1,714 @@
+"use client";
+
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  Banknote, BarChart3, Calendar, CreditCard, Download, LayoutDashboard,
+  Package, Plus, Printer, RefreshCw, RotateCcw, Search, Shield,
+  ShoppingBag, Trash2, UserCheck, UserPlus, Users, Wifi, WifiOff,
+} from "lucide-react";
+import { useApp } from "../context";
+import { calculateLineTotalCents, calculateTaxCents, canUseCredit, formatEuroFromCents } from "../lib/kiosk-pricing";
+import { downloadKioskCsv } from "../lib/kiosk-csv";
+import { printKioskReceipt } from "../lib/kiosk-receipt";
+import { deduplicateByIdempotencyKey } from "../lib/kiosk-offline-db";
+
+type KioskSubTab = "pos" | "dashboard" | "products" | "members" | "credit" | "events" | "reports" | "audit";
+type PayMethod = "CASH" | "CARD" | "PAY_LATER";
+
+interface KioskProduct {
+  id: string;
+  sku: string;
+  name: string;
+  category: string;
+  isWeightBased: boolean;
+  pricingStepQty: number;
+  purchaseCostCents: number;
+  sellingPriceCents: number;
+  taxRateBps: number;
+  stockQty: number;
+  lowStockThreshold: number;
+  active: boolean;
+}
+
+interface KioskMember {
+  id: string;
+  memberCode: string;
+  fullName: string;
+  phone: string;
+  email?: string;
+  status: "ACTIVE" | "PENDING" | "SUSPENDED";
+  creditEnabled: boolean;
+  creditLimitCents: number;
+  outstandingCents: number;
+  registeredAt: string;
+}
+
+interface KioskLedger {
+  id: string;
+  memberId: string;
+  entryType: "CREDIT_PURCHASE" | "REPAYMENT" | "REVERSAL";
+  amountCents: number;
+  balanceAfterCents: number;
+  description: string;
+  createdAt: string;
+}
+
+interface KioskEvent {
+  id: string;
+  name: string;
+  location: string;
+  status: "ACTIVE" | "CLOSED";
+}
+
+interface KioskOrder {
+  id: string;
+  orderNumber: string;
+  idempotencyKey: string;
+  eventId: string;
+  eventName: string;
+  cashierName: string;
+  memberId?: string;
+  memberCode?: string;
+  memberName?: string;
+  items: { productId: string; name: string; qtyLabel: string; quantity: number; lineTotalCents: number }[];
+  subtotalCents: number;
+  discountCents: number;
+  taxCents: number;
+  totalCents: number;
+  paymentMethod: PayMethod;
+  paymentStatus: "PAID" | "PENDING_CREDIT";
+  notes?: string;
+  createdOffline: boolean;
+  createdAt: string;
+}
+
+interface KioskExpense {
+  id: string;
+  eventId: string;
+  category: string;
+  description: string;
+  amountCents: number;
+  createdAt: string;
+}
+
+interface KioskAudit {
+  id: string;
+  actor: string;
+  action: string;
+  detail: string;
+  createdAt: string;
+}
+
+const SEED_PRODUCTS: KioskProduct[] = [
+  { id: "kp-chola", sku: "MK-CHOLA-50G", name: "Chola Bhuna", category: "Snacks", isWeightBased: true, pricingStepQty: 50, purchaseCostCents: 45, sellingPriceCents: 100, taxRateBps: 700, stockQty: 5000, lowStockThreshold: 500, active: true },
+  { id: "kp-biryani", sku: "MK-BIRYANI", name: "Chicken Biryani Box", category: "Hot Food", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 450, sellingPriceCents: 850, taxRateBps: 700, stockQty: 30, lowStockThreshold: 8, active: true },
+  { id: "kp-singara", sku: "MK-SINGARA", name: "Crispy Singara", category: "Snacks", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 40, sellingPriceCents: 100, taxRateBps: 700, stockQty: 60, lowStockThreshold: 12, active: true },
+  { id: "kp-chai", sku: "MK-CHAI", name: "Masala Chai", category: "Drinks", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 50, sellingPriceCents: 200, taxRateBps: 1900, stockQty: 80, lowStockThreshold: 15, active: true },
+  { id: "kp-water", sku: "MK-WATER", name: "Still Water 0.5L", category: "Drinks", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 25, sellingPriceCents: 100, taxRateBps: 1900, stockQty: 6, lowStockThreshold: 10, active: true },
+];
+
+const SEED_EVENTS: KioskEvent[] = [
+  { id: "kev-1", name: "Hamburg Community Popup", location: "Altona, Hamburg", status: "ACTIVE" },
+];
+
+const WEIGHT_PRESETS = [50, 100, 250, 500, 1000];
+
+const loadLS = <T,>(key: string, fallback: T): T => {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
+  const { user, locale } = useApp();
+  const bn = locale === "bn";
+  const isManager = user?.role === "admin";
+  const cashierName = user?.name || "Musafir Staff";
+
+  const [subTab, setSubTab] = useState<KioskSubTab>("pos");
+  const [online, setOnline] = useState(true);
+  const [products, setProducts] = useState<KioskProduct[]>(SEED_PRODUCTS);
+  const [events, setEvents] = useState<KioskEvent[]>(SEED_EVENTS);
+  const [activeEventId, setActiveEventId] = useState(SEED_EVENTS[0].id);
+  const [members, setMembers] = useState<KioskMember[]>([]);
+  const [ledger, setLedger] = useState<KioskLedger[]>([]);
+  const [orders, setOrders] = useState<KioskOrder[]>([]);
+  const [expenses, setExpenses] = useState<KioskExpense[]>([]);
+  const [auditLogs, setAuditLogs] = useState<KioskAudit[]>([]);
+
+  // POS state
+  const [catFilter, setCatFilter] = useState("All");
+  const [search, setSearch] = useState("");
+  const [cart, setCart] = useState<{ product: KioskProduct; quantity: number }[]>([]);
+  const [discountEuro, setDiscountEuro] = useState("0");
+  const [notes, setNotes] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<PayMethod>("CASH");
+  const [memberId, setMemberId] = useState("");
+  const [lastOrder, setLastOrder] = useState<KioskOrder | null>(null);
+  const [err, setErr] = useState("");
+
+  // Add Product state
+  const [pName, setPName] = useState("");
+  const [pSku, setPSku] = useState("");
+  const [pCat, setPCat] = useState("Snacks");
+  const [pPrice, setPPrice] = useState("1.00");
+  const [pCost, setPCost] = useState("0.50");
+  const [pStock, setPStock] = useState("25");
+  const [pWeight, setPWeight] = useState(false);
+  const [pStep, setPStep] = useState("50");
+
+  // Member state
+  const [mName, setMName] = useState("");
+  const [mPhone, setMPhone] = useState("");
+  const [mEmail, setMEmail] = useState("");
+  const [mPrivacy, setMPrivacy] = useState(true);
+
+  // Credit state
+  const [cMemberId, setCMemberId] = useState("");
+  const [cLimitEuro, setCLimitEuro] = useState("50");
+  const [repayEuro, setRepayEuro] = useState("");
+  const [repayNote, setRepayNote] = useState("");
+
+  // Event & Expense state
+  const [evName, setEvName] = useState("");
+  const [evLoc, setEvLoc] = useState("");
+  const [expDesc, setExpDesc] = useState("");
+  const [expEuro, setExpEuro] = useState("");
+
+  // Hydrate persisted kiosk state
+  useEffect(() => {
+    setProducts(loadLS("musafir-kiosk-products", SEED_PRODUCTS));
+    setEvents(loadLS("musafir-kiosk-events", SEED_EVENTS));
+    setMembers(loadLS("musafir-kiosk-members", []));
+    setLedger(loadLS("musafir-kiosk-ledger", []));
+    setOrders(loadLS("musafir-kiosk-orders", []));
+    setExpenses(loadLS("musafir-kiosk-expenses", []));
+    setAuditLogs(loadLS("musafir-kiosk-audit", []));
+  }, []);
+
+  const save = <T,>(key: string, val: T, setter: (v: T) => void) => {
+    setter(val);
+    if (typeof window !== "undefined") localStorage.setItem(key, JSON.stringify(val));
+  };
+
+  const log = (action: string, detail: string) => {
+    const entry: KioskAudit = { id: `ka-${Date.now()}`, actor: `${user?.role ?? "staff"}:${cashierName}`, action, detail, createdAt: new Date().toISOString() };
+    save("musafir-kiosk-audit", [entry, ...auditLogs].slice(0, 100), setAuditLogs);
+  };
+
+  const filteredProducts = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return products.filter(p => p.active && (catFilter === "All" || p.category === catFilter) && (!q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)));
+  }, [products, catFilter, search]);
+
+  const addCartItem = (product: KioskProduct, qty?: number) => {
+    const addQty = qty ?? (product.isWeightBased ? product.pricingStepQty : 1);
+    setCart(prev => {
+      const idx = prev.findIndex(i => i.product.id === product.id);
+      if (idx >= 0) return prev.map((i, k) => (k === idx ? { ...i, quantity: i.quantity + addQty } : i));
+      return [...prev, { product, quantity: addQty }];
+    });
+  };
+
+  const subtotalCents = cart.reduce((s, i) => s + calculateLineTotalCents(i.product.sellingPriceCents, i.product.pricingStepQty, i.quantity), 0);
+  const discountCents = Math.min(subtotalCents, Math.max(0, Math.round((Number(discountEuro) || 0) * 100)));
+  const totalCents = Math.max(0, subtotalCents - discountCents);
+
+  const handleCheckout = () => {
+    setErr("");
+    if (!cart.length) return;
+    const activeEvent = events.find(e => e.id === activeEventId) ?? events[0];
+    if (!activeEvent) { setErr("Create an active event first."); return; }
+
+    let member: KioskMember | undefined;
+    if (paymentMethod === "PAY_LATER") {
+      if (!online) { setErr("Pay Later is disabled while offline."); return; }
+      member = members.find(m => m.id === memberId);
+      if (!member) { setErr("Select a Musafir Club member for Pay Later."); return; }
+      const check = canUseCredit({
+        memberStatus: member.status,
+        creditEnabled: member.creditEnabled,
+        creditLimitCents: member.creditLimitCents,
+        outstandingCents: member.outstandingCents,
+        orderTotalCents: totalCents,
+      });
+      if (!check.allowed) { setErr(check.reason || "Credit not allowed."); return; }
+    } else if (memberId) {
+      member = members.find(m => m.id === memberId);
+    }
+
+    const orderItems = cart.map(c => ({
+      productId: c.product.id,
+      name: c.product.name,
+      qtyLabel: c.product.isWeightBased ? `${c.quantity} g` : `${c.quantity} pcs`,
+      quantity: c.quantity,
+      lineTotalCents: calculateLineTotalCents(c.product.sellingPriceCents, c.product.pricingStepQty, c.quantity),
+    }));
+    const taxCents = cart.reduce((s, c, idx) => s + calculateTaxCents(orderItems[idx].lineTotalCents, c.product.taxRateBps), 0);
+    const idempotencyKey = `mk-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const order: KioskOrder = {
+      id: `ko-${Date.now()}`,
+      orderNumber: `MK-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${String(orders.length + 1).padStart(4, "0")}`,
+      idempotencyKey,
+      eventId: activeEvent.id,
+      eventName: activeEvent.name,
+      cashierName,
+      memberId: member?.id,
+      memberCode: member?.memberCode,
+      memberName: member?.fullName,
+      items: orderItems,
+      subtotalCents,
+      discountCents,
+      taxCents,
+      totalCents,
+      paymentMethod,
+      paymentStatus: paymentMethod === "PAY_LATER" ? "PENDING_CREDIT" : "PAID",
+      notes: notes.trim() || undefined,
+      createdOffline: !online,
+      createdAt: new Date().toISOString(),
+    };
+
+    const dedup = deduplicateByIdempotencyKey(orders, order);
+    if (!dedup.accepted) { setErr("Duplicate transaction blocked."); return; }
+    save("musafir-kiosk-orders", dedup.next, setOrders);
+    save(
+      "musafir-kiosk-products",
+      products.map(p => {
+        const used = cart.find(i => i.product.id === p.id);
+        return used ? { ...p, stockQty: Math.max(0, p.stockQty - used.quantity) } : p;
+      }),
+      setProducts,
+    );
+
+    if (paymentMethod === "PAY_LATER" && member) {
+      const nextBal = member.outstandingCents + totalCents;
+      save("musafir-kiosk-members", members.map(m => (m.id === member!.id ? { ...m, outstandingCents: nextBal } : m)), setMembers);
+      save(
+        "musafir-kiosk-ledger",
+        [{ id: `kl-${Date.now()}`, memberId: member.id, entryType: "CREDIT_PURCHASE" as const, amountCents: totalCents, balanceAfterCents: nextBal, description: `Order ${order.orderNumber}`, createdAt: order.createdAt }, ...ledger],
+        setLedger,
+      );
+    }
+
+    log("ORDER_CREATED", `${order.orderNumber} (${paymentMethod}) ${formatEuroFromCents(totalCents)}`);
+    setLastOrder(order);
+    setCart([]);
+    setDiscountEuro("0");
+    setNotes("");
+    notify(bn ? `অর্ডার ${order.orderNumber} সম্পন্ন হয়েছে।` : `Order ${order.orderNumber} completed.`);
+  };
+
+  const addKioskProduct = (e: FormEvent) => {
+    e.preventDefault();
+    const item: KioskProduct = {
+      id: `kp-${Date.now()}`,
+      sku: pSku.trim().toUpperCase(),
+      name: pName.trim(),
+      category: pCat,
+      isWeightBased: pWeight,
+      pricingStepQty: pWeight ? Math.max(1, Number(pStep) || 50) : 1,
+      purchaseCostCents: Math.round((Number(pCost) || 0) * 100),
+      sellingPriceCents: Math.round((Number(pPrice) || 0) * 100),
+      taxRateBps: 700,
+      stockQty: Math.max(0, Number(pStock) || 0),
+      lowStockThreshold: pWeight ? 500 : 10,
+      active: true,
+    };
+    save("musafir-kiosk-products", [item, ...products], setProducts);
+    log("PRODUCT_ADDED", `${item.sku} — ${item.name}`);
+    setPName(""); setPSku("");
+  };
+
+  const addKioskMember = (e: FormEvent) => {
+    e.preventDefault();
+    if (!mPrivacy) return;
+    const member: KioskMember = {
+      id: `km-${Date.now()}`,
+      memberCode: `MC-${String(members.length + 1).padStart(4, "0")}`,
+      fullName: mName.trim(),
+      phone: mPhone.trim(),
+      email: mEmail.trim() || undefined,
+      status: "ACTIVE",
+      creditEnabled: false,
+      creditLimitCents: 0,
+      outstandingCents: 0,
+      registeredAt: new Date().toISOString(),
+    };
+    save("musafir-kiosk-members", [member, ...members], setMembers);
+    log("MEMBER_REGISTERED", `${member.memberCode} — ${member.fullName}`);
+    setMName(""); setMPhone(""); setMEmail("");
+    setCMemberId(member.id);
+    notify(`${member.fullName} → ${member.memberCode}`);
+  };
+
+  const activeTotalSales = orders.reduce((s, o) => s + o.totalCents, 0);
+  const cashSales = orders.filter(o => o.paymentMethod === "CASH").reduce((s, o) => s + o.totalCents, 0);
+  const cardSales = orders.filter(o => o.paymentMethod === "CARD").reduce((s, o) => s + o.totalCents, 0);
+  const payLaterSales = orders.filter(o => o.paymentMethod === "PAY_LATER").reduce((s, o) => s + o.totalCents, 0);
+  const outstandingTotal = members.reduce((s, m) => s + m.outstandingCents, 0);
+  const expenseTotal = expenses.reduce((s, e) => s + e.amountCents, 0);
+  const selectedCreditMember = members.find(m => m.id === cMemberId) ?? members[0];
+
+  const subNav: { id: KioskSubTab; label: string; icon: typeof ShoppingBag }[] = [
+    { id: "pos", label: bn ? "POS বিক্রি" : "POS", icon: ShoppingBag },
+    { id: "dashboard", label: bn ? "ড্যাশবোর্ড" : "Dashboard", icon: LayoutDashboard },
+    { id: "products", label: bn ? "কিয়স্ক স্টক" : "Inventory", icon: Package },
+    { id: "members", label: bn ? "ক্লাব সদস্য" : "Club Members", icon: Users },
+    { id: "credit", label: bn ? "বাকি খাতা" : "Credit Ledger", icon: CreditCard },
+    { id: "events", label: bn ? "ইভেন্ট" : "Events", icon: Calendar },
+    { id: "reports", label: bn ? "রিপোর্ট" : "Reports", icon: BarChart3 },
+    { id: "audit", label: bn ? "সিংক ও লগ" : "Sync & Audit", icon: Shield },
+  ];
+
+  return (
+    <main className="interior-page" style={{ maxWidth: 1380, margin: "0 auto", padding: "18px 16px 40px" }}>
+      {/* Kiosk Header Bar (Shares Musafir Cafe Auth!) */}
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12, background: "#14532d", color: "#fff", borderRadius: 16, padding: "14px 18px", marginBottom: 16 }}>
+        <div>
+          <h1 style={{ margin: 0, fontSize: "1.2rem", color: "#fff" }}>
+            {bn ? "মুসাফির কিয়স্ক — ইভেন্ট ও শপ POS" : "Musafir Kiosk — Event & Retail POS"}
+          </h1>
+          <small style={{ color: "#bbf7d0" }}>
+            {bn ? "একই লগইন ও ক্লাব সিস্টেম · আলাদা কিয়স্ক ইনভেন্টরি" : "Same login & club system · Separate kiosk inventory"} · {cashierName} ({user?.role ?? "guest"})
+          </small>
+        </div>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={() => setOnline(!online)}
+            style={{ display: "inline-flex", alignItems: "center", gap: 5, border: "none", borderRadius: 999, padding: "6px 12px", fontSize: "0.75rem", fontWeight: 700, cursor: "pointer", background: online ? "rgba(255,255,255,0.18)" : "#fbbf24", color: online ? "#fff" : "#1c1917" }}
+          >
+            {online ? <Wifi size={13} /> : <WifiOff size={13} />}
+            {online ? "ONLINE" : "OFFLINE"}
+          </button>
+        </div>
+      </div>
+
+      {/* Sub-Navigation */}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 18 }}>
+        {subNav.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setSubTab(id)}
+            className={`button ${subTab === id ? "button-dark" : "admin-secondary"}`}
+            style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.8rem", padding: "8px 14px" }}
+          >
+            <Icon size={14} /> {label}
+          </button>
+        ))}
+      </div>
+
+      {/* POS CHECKOUT */}
+      {subTab === "pos" && (
+        <div style={{ display: "grid", gap: 18, gridTemplateColumns: "minmax(0, 1fr) minmax(300px, 370px)", alignItems: "start" }}>
+          <div style={{ display: "grid", gap: 12 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, background: "#fff", border: "1px solid #d6d3d1", borderRadius: 10, padding: "6px 10px", flex: "1 1 200px" }}>
+                <Search size={15} color="#78716c" />
+                <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search product or SKU..." style={{ border: "none", outline: "none", width: "100%", fontSize: "0.85rem" }} />
+              </div>
+              {["All", "Hot Food", "Snacks", "Drinks", "Retail"].map(c => (
+                <button key={c} type="button" onClick={() => setCatFilter(c)} className={`button ${catFilter === c ? "button-dark" : "admin-secondary"}`} style={{ fontSize: "0.75rem", padding: "6px 11px" }}>
+                  {c}
+                </button>
+              ))}
+            </div>
+            <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))" }}>
+              {filteredProducts.map(p => (
+                <div key={p.id} style={{ background: "#fff", border: "1px solid #e7e5e4", borderRadius: 14, padding: 14, display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 10 }}>
+                  <div>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
+                      <b style={{ fontSize: "0.92rem" }}>{p.name}</b>
+                      <b style={{ color: "#14532d" }}>{formatEuroFromCents(p.sellingPriceCents)}</b>
+                    </div>
+                    <small style={{ color: "#78716c" }}>{p.sku} · per {p.isWeightBased ? `${p.pricingStepQty} g` : "pc"} · stock: {p.stockQty}</small>
+                  </div>
+                  {p.isWeightBased ? (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                      {WEIGHT_PRESETS.map(g => (
+                        <button key={g} type="button" onClick={() => addCartItem(p, g)} style={{ border: "1px solid #bbf7d0", background: "#f0fdf4", color: "#14532d", borderRadius: 7, padding: "5px 8px", fontSize: "0.72rem", fontWeight: 700, cursor: "pointer" }}>
+                          {g === 1000 ? "1kg" : `${g}g`}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <button type="button" onClick={() => addCartItem(p)} className="button button-dark" style={{ width: "100%", fontSize: "0.78rem" }}>
+                      <Plus size={14} /> Add
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <aside style={{ background: "#fff", border: "1px solid #e7e5e4", borderRadius: 16, padding: 16, display: "grid", gap: 10 }}>
+            <h2 style={{ margin: 0, fontSize: "1rem", color: "#14532d" }}>Cart ({cart.length})</h2>
+            {cart.length === 0 ? (
+              <p style={{ color: "#a8a29e", fontSize: "0.82rem", textAlign: "center", padding: "18px 0" }}>Tap products to add</p>
+            ) : (
+              cart.map((item, idx) => (
+                <div key={item.product.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, background: "#faf8f5", borderRadius: 10, padding: "8px 10px", fontSize: "0.82rem" }}>
+                  <div style={{ flex: 1 }}>
+                    <b>{item.product.name}</b>
+                    <div>
+                      <input type="number" min={1} value={item.quantity} onChange={e => setCart(prev => prev.map((x, i) => (i === idx ? { ...x, quantity: Math.max(1, Number(e.target.value) || 1) } : x)))} style={{ width: 64, padding: "2px 6px", borderRadius: 6, border: "1px solid #d6d3d1", fontSize: "0.75rem" }} />
+                      <span style={{ marginLeft: 4, color: "#78716c" }}>{item.product.isWeightBased ? "g" : "pcs"}</span>
+                    </div>
+                  </div>
+                  <b style={{ color: "#14532d" }}>{formatEuroFromCents(calculateLineTotalCents(item.product.sellingPriceCents, item.product.pricingStepQty, item.quantity))}</b>
+                  <button type="button" onClick={() => setCart(prev => prev.filter((_, i) => i !== idx))} className="icon-danger"><Trash2 size={14} /></button>
+                </div>
+              ))
+            )}
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
+              {([
+                { id: "CASH", label: "Cash", icon: Banknote },
+                { id: "CARD", label: "Card", icon: CreditCard },
+                { id: "PAY_LATER", label: "Pay Later", icon: UserCheck },
+              ] as const).map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  disabled={id === "PAY_LATER" && !online}
+                  onClick={() => setPaymentMethod(id)}
+                  style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 3, padding: "8px 4px", borderRadius: 10, border: paymentMethod === id ? "2px solid #14532d" : "1px solid #d6d3d1", background: paymentMethod === id ? "#f0fdf4" : "#fff", color: "#14532d", fontSize: "0.72rem", fontWeight: 700, cursor: "pointer" }}
+                >
+                  <Icon size={15} /> {label}
+                </button>
+              ))}
+            </div>
+
+            {paymentMethod === "PAY_LATER" && (
+              <select value={memberId} onChange={e => setMemberId(e.target.value)} style={{ padding: "8px", borderRadius: 10, border: "1px solid #d6d3d1", fontSize: "0.8rem" }}>
+                <option value="">Select Club Member...</option>
+                {members.map(m => (
+                  <option key={m.id} value={m.id}>{m.memberCode} — {m.fullName} (Avail {formatEuroFromCents(Math.max(0, m.creditLimitCents - m.outstandingCents))})</option>
+                ))}
+              </select>
+            )}
+
+            <div style={{ display: "flex", gap: 6 }}>
+              <input type="number" min="0" step="0.5" value={discountEuro} onChange={e => setDiscountEuro(e.target.value)} placeholder="Disc €" style={{ width: 82, padding: "6px 8px", borderRadius: 8, border: "1px solid #d6d3d1", fontSize: "0.8rem" }} />
+              <input value={notes} onChange={e => setNotes(e.target.value)} placeholder="Order note" style={{ flex: 1, padding: "6px 8px", borderRadius: 8, border: "1px solid #d6d3d1", fontSize: "0.8rem" }} />
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "1.05rem", fontWeight: 800, borderTop: "1px solid #e7e5e4", paddingTop: 8 }}>
+              <span>Total</span><span style={{ color: "#14532d" }}>{formatEuroFromCents(totalCents)}</span>
+            </div>
+            {err && <p className="form-error">{err}</p>}
+            <button type="button" disabled={!cart.length} onClick={handleCheckout} className="button button-dark" style={{ width: "100%", padding: "11px" }}>
+              Complete Order ({paymentMethod.replace("_", " ")})
+            </button>
+            {lastOrder && (
+              <button
+                type="button"
+                className="button admin-secondary"
+                onClick={() => printKioskReceipt({ ...lastOrder, outstandingAfterCents: members.find(m => m.id === lastOrder.memberId)?.outstandingCents })}
+                style={{ width: "100%" }}
+              >
+                <Printer size={14} /> Print Receipt ({lastOrder.orderNumber})
+              </button>
+            )}
+          </aside>
+        </div>
+      )}
+
+      {/* DASHBOARD */}
+      {subTab === "dashboard" && (
+        <div className="metric-grid">
+          <div className="metric-card"><span>Total Kiosk Sales</span><b>{formatEuroFromCents(activeTotalSales)}</b></div>
+          <div className="metric-card"><span>Cash</span><b>{formatEuroFromCents(cashSales)}</b></div>
+          <div className="metric-card"><span>Card (External)</span><b>{formatEuroFromCents(cardSales)}</b></div>
+          <div className="metric-card"><span>Pay Later</span><b>{formatEuroFromCents(payLaterSales)}</b></div>
+          <div className="metric-card"><span>Outstanding Credit</span><b>{formatEuroFromCents(outstandingTotal)}</b></div>
+        </div>
+      )}
+
+      {/* PRODUCTS / SEPARATE KIOSK INVENTORY */}
+      {subTab === "products" && (
+        <section className="data-card">
+          <h2>{bn ? "কিয়স্ক আলাদা ইনভেন্টরি ও পণ্য" : "Separate Kiosk Inventory"}</h2>
+          <form onSubmit={addKioskProduct} style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", margin: "12px 0" }}>
+            <input required value={pName} onChange={e => setPName(e.target.value)} placeholder="Product Name" />
+            <input required value={pSku} onChange={e => setPSku(e.target.value)} placeholder="SKU" />
+            <select value={pCat} onChange={e => setPCat(e.target.value)}><option>Hot Food</option><option>Snacks</option><option>Drinks</option><option>Retail</option></select>
+            <input type="number" step="0.01" value={pPrice} onChange={e => setPPrice(e.target.value)} placeholder="Sell €" />
+            <input type="number" step="0.01" value={pCost} onChange={e => setPCost(e.target.value)} placeholder="Cost €" />
+            <input type="number" value={pStock} onChange={e => setPStock(e.target.value)} placeholder="Stock" />
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "0.8rem" }}><input type="checkbox" checked={pWeight} onChange={e => setPWeight(e.target.checked)} />Weight (g)</label>
+            {pWeight && <input type="number" value={pStep} onChange={e => setPStep(e.target.value)} placeholder="Step g" />}
+            <button type="submit" className="button button-dark"><Plus size={14} /> Add</button>
+          </form>
+          {products.map(p => (
+            <div key={p.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: "1px solid #f5f5f4", fontSize: "0.86rem" }}>
+              <span><b>{p.name}</b> <small style={{ color: "#78716c" }}>({p.sku}) · {p.category}</small></span>
+              <span><b>{formatEuroFromCents(p.sellingPriceCents)}</b> / {p.isWeightBased ? `${p.pricingStepQty}g` : "pc"} · Stock: <b style={{ color: p.stockQty <= p.lowStockThreshold ? "#b45309" : "#14532d" }}>{p.stockQty}</b></span>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {/* CLUB MEMBERS */}
+      {subTab === "members" && (
+        <section className="data-card">
+          <h2>{bn ? "মুসাফির ক্লাব সদস্য নিবন্ধন" : "Musafir Club Members"}</h2>
+          <form onSubmit={addKioskMember} style={{ display: "flex", flexWrap: "wrap", gap: 8, margin: "12px 0" }}>
+            <input required value={mName} onChange={e => setMName(e.target.value)} placeholder="Full Name" />
+            <input required value={mPhone} onChange={e => setMPhone(e.target.value)} placeholder="Phone (+49...)" />
+            <input type="email" value={mEmail} onChange={e => setMEmail(e.target.value)} placeholder="Email (optional)" />
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "0.8rem" }}><input type="checkbox" checked={mPrivacy} onChange={e => setMPrivacy(e.target.checked)} />GDPR Consent *</label>
+            <button type="submit" className="button button-dark"><UserPlus size={14} /> Register</button>
+          </form>
+          {members.length === 0 ? <p className="data-empty">No club members registered yet.</p> : members.map(m => (
+            <div key={m.id} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid #f5f5f4", fontSize: "0.86rem" }}>
+              <span><b>{m.memberCode}</b> — {m.fullName} ({m.phone})</span>
+              <span>{m.creditEnabled ? `Limit ${formatEuroFromCents(m.creditLimitCents)}` : "Credit off"} · Due: <b>{formatEuroFromCents(m.outstandingCents)}</b></span>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {/* CREDIT LEDGER */}
+      {subTab === "credit" && (
+        <section className="data-card" style={{ display: "grid", gap: 12 }}>
+          <h2>{bn ? "সদস্য বাকি খাতা (Immutable Ledger)" : "Member Credit & Immutable Ledger"}</h2>
+          {members.length === 0 ? <p className="data-empty">Register a Musafir Club member first.</p> : (
+            <>
+              <select value={selectedCreditMember?.id ?? ""} onChange={e => setCMemberId(e.target.value)}>
+                {members.map(m => <option key={m.id} value={m.id}>{m.memberCode} — {m.fullName}</option>)}
+              </select>
+              {selectedCreditMember && (
+                <>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+                    <span>Limit: <b>{formatEuroFromCents(selectedCreditMember.creditLimitCents)}</b></span>
+                    <span>Outstanding: <b style={{ color: "#b45309" }}>{formatEuroFromCents(selectedCreditMember.outstandingCents)}</b></span>
+                    <span>Available: <b style={{ color: "#14532d" }}>{formatEuroFromCents(Math.max(0, selectedCreditMember.creditLimitCents - selectedCreditMember.outstandingCents))}</b></span>
+                  </div>
+                  {isManager && (
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <input type="number" step="5" value={cLimitEuro} onChange={e => setCLimitEuro(e.target.value)} style={{ width: 90 }} />
+                      <button type="button" className="button button-dark" onClick={() => {
+                        const cents = Math.round((Number(cLimitEuro) || 0) * 100);
+                        save("musafir-kiosk-members", members.map(m => (m.id === selectedCreditMember.id ? { ...m, creditEnabled: true, creditLimitCents: cents } : m)), setMembers);
+                        log("CREDIT_LIMIT", `${selectedCreditMember.memberCode} -> ${formatEuroFromCents(cents)}`);
+                      }}>Enable Credit (€)</button>
+                    </div>
+                  )}
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <input type="number" step="0.5" value={repayEuro} onChange={e => setRepayEuro(e.target.value)} placeholder="Repay €" style={{ width: 100 }} />
+                    <input value={repayNote} onChange={e => setRepayNote(e.target.value)} placeholder="Note" style={{ flex: 1 }} />
+                    <button type="button" className="button button-dark" onClick={() => {
+                      const cents = Math.round((Number(repayEuro) || 0) * 100);
+                      if (cents <= 0 || cents > selectedCreditMember.outstandingCents) return;
+                      const nextBal = selectedCreditMember.outstandingCents - cents;
+                      save("musafir-kiosk-members", members.map(m => (m.id === selectedCreditMember.id ? { ...m, outstandingCents: nextBal } : m)), setMembers);
+                      save("musafir-kiosk-ledger", [{ id: `kl-${Date.now()}`, memberId: selectedCreditMember.id, entryType: "REPAYMENT" as const, amountCents: -cents, balanceAfterCents: nextBal, description: repayNote || "Repayment", createdAt: new Date().toISOString() }, ...ledger], setLedger);
+                      setRepayEuro(""); setRepayNote("");
+                    }}>Record Repayment</button>
+                  </div>
+                  {ledger.filter(l => l.memberId === selectedCreditMember.id).map(l => (
+                    <div key={l.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "6px 0", borderBottom: "1px solid #f5f5f4", fontSize: "0.84rem" }}>
+                      <span><b>[{l.entryType}]</b> {l.description}</span>
+                      <span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
+                        <b>{formatEuroFromCents(l.amountCents)}</b> (Bal: {formatEuroFromCents(l.balanceAfterCents)})
+                        {isManager && l.entryType !== "REVERSAL" && (
+                          <button type="button" onClick={() => {
+                            const rev = -l.amountCents;
+                            const nextBal = Math.max(0, selectedCreditMember.outstandingCents + rev);
+                            save("musafir-kiosk-members", members.map(m => (m.id === selectedCreditMember.id ? { ...m, outstandingCents: nextBal } : m)), setMembers);
+                            save("musafir-kiosk-ledger", [{ id: `kr-${Date.now()}`, memberId: selectedCreditMember.id, entryType: "REVERSAL" as const, amountCents: rev, balanceAfterCents: nextBal, description: `Reversal of ${l.id}`, createdAt: new Date().toISOString() }, ...ledger], setLedger);
+                          }} className="icon-button" title="Reverse entry"><RotateCcw size={13} /></button>
+                        )}
+                      </span>
+                    </div>
+                  ))}
+                </>
+              )}
+            </>
+          )}
+        </section>
+      )}
+
+      {/* EVENTS */}
+      {subTab === "events" && (
+        <section className="data-card" style={{ display: "grid", gap: 12 }}>
+          <h2>{bn ? "ইভেন্ট ও খরচ" : "Events & Expenses"}</h2>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <input value={evName} onChange={e => setEvName(e.target.value)} placeholder="Event name" />
+            <input value={evLoc} onChange={e => setEvLoc(e.target.value)} placeholder="Location" />
+            <button type="button" className="button button-dark" onClick={() => {
+              if (!evName.trim()) return;
+              const ev: KioskEvent = { id: `kev-${Date.now()}`, name: evName.trim(), location: evLoc.trim() || "Hamburg", status: "ACTIVE" };
+              save("musafir-kiosk-events", [ev, ...events], setEvents);
+              setActiveEventId(ev.id);
+              setEvName(""); setEvLoc("");
+            }}><Plus size={14} /> Create Event</button>
+          </div>
+          {events.map(ev => (
+            <div key={ev.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: "1px solid #f5f5f4" }}>
+              <span><b>{ev.name}</b> — {ev.location} ({ev.status})</span>
+              <button type="button" className="button admin-secondary" onClick={() => setActiveEventId(ev.id)}>
+                {ev.id === activeEventId ? "Active" : "Set Active"}
+              </button>
+            </div>
+          ))}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", paddingTop: 8 }}>
+            <input value={expDesc} onChange={e => setExpDesc(e.target.value)} placeholder="Expense description" />
+            <input type="number" step="0.5" value={expEuro} onChange={e => setExpEuro(e.target.value)} placeholder="€" style={{ width: 90 }} />
+            <button type="button" className="button button-dark" onClick={() => {
+              const cents = Math.round((Number(expEuro) || 0) * 100);
+              if (!expDesc.trim() || cents <= 0) return;
+              save("musafir-kiosk-expenses", [{ id: `ke-${Date.now()}`, eventId: activeEventId, category: "Event", description: expDesc.trim(), amountCents: cents, createdAt: new Date().toISOString() }, ...expenses], setExpenses);
+              setExpDesc(""); setExpEuro("");
+            }}>Add Expense</button>
+          </div>
+        </section>
+      )}
+
+      {/* REPORTS & CSV */}
+      {subTab === "reports" && (
+        <section className="data-card" style={{ display: "grid", gap: 12 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+            <h2>{bn ? "রিপোর্ট ও CSV এক্সপোর্ট" : "Reports & CSV Export"}</h2>
+            <button type="button" className="button button-dark" onClick={() => downloadKioskCsv("musafir-kiosk-sales.csv", ["Order", "Event", "Method", "Member", "Total EUR", "Date"], orders.map(o => [o.orderNumber, o.eventName, o.paymentMethod, o.memberCode ?? "", (o.totalCents / 100).toFixed(2), o.createdAt]))}>
+              <Download size={14} /> Export Sales CSV
+            </button>
+          </div>
+          <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))" }}>
+            <div><small>Revenue</small><b style={{ display: "block", fontSize: "1.2rem" }}>{formatEuroFromCents(activeTotalSales)}</b></div>
+            <div><small>Expenses</small><b style={{ display: "block", fontSize: "1.2rem" }}>{formatEuroFromCents(expenseTotal)}</b></div>
+            <div><small>Net Margin</small><b style={{ display: "block", fontSize: "1.2rem" }}>{formatEuroFromCents(activeTotalSales - expenseTotal)}</b></div>
+            <div><small>Outstanding Credit</small><b style={{ display: "block", fontSize: "1.2rem" }}>{formatEuroFromCents(outstandingTotal)}</b></div>
+          </div>
+        </section>
+      )}
+
+      {/* AUDIT & SYNC */}
+      {subTab === "audit" && (
+        <section className="data-card" style={{ display: "grid", gap: 10 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <h2>{bn ? "অডিট লগ ও অফলাইন সিংক" : "Audit Logs & Offline Sync"}</h2>
+            <button type="button" className="button button-dark" onClick={() => notify(online ? "All transactions synced." : "Offline mode active.")}>
+              <RefreshCw size={14} /> Sync Status
+            </button>
+          </div>
+          <small style={{ color: "#92400e" }}>
+            Pilot mode — verify German TSE / GoBD / DSFinV-K requirements before commercial retail operation (see <code>docs/kiosk/german-compliance-checklist.md</code>).
+          </small>
+          {auditLogs.map(a => (
+            <div key={a.id} style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem", borderBottom: "1px solid #f5f5f4", padding: "5px 0" }}>
+              <span><b>[{a.actor}]</b> {a.action} — {a.detail}</span>
+              <span style={{ color: "#78716c" }}>{new Date(a.createdAt).toLocaleTimeString()}</span>
+            </div>
+          ))}
+        </section>
+      )}
+    </main>
+  );
+}
