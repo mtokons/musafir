@@ -119,6 +119,17 @@ function resolveKioskImage(p: Pick<KioskProduct, "image" | "name" | "sku" | "cat
   return "/images/dal-puri.jpg";
 }
 
+interface KioskMemberPaymentEntry {
+  id: string;
+  orderNumber?: string;
+  type: "PURCHASE" | "REPAYMENT" | "REVERSAL";
+  method: PayMethod | "REPAYMENT" | "REVERSAL";
+  amountCents: number;
+  balanceAfterCents: number;
+  itemsSummary?: string;
+  createdAt: string;
+}
+
 interface KioskMember {
   id: string;
   memberCode: string;
@@ -131,6 +142,7 @@ interface KioskMember {
   creditEnabled: boolean;
   creditLimitCents: number;
   outstandingCents: number;
+  paymentHistory?: KioskMemberPaymentEntry[];
   registeredAt: string;
 }
 
@@ -571,10 +583,29 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
 
       if (isDeferred && member) {
         const nextBal = member.outstandingCents + totalCents;
-        save("musafir-kiosk-members", members.map(m => (m.id === member!.id ? { ...m, outstandingCents: nextBal } : m)), setMembers);
+        const itemsSummary = orderItems.map(i => `${i.name} (${i.qtyLabel})`).join(", ");
+        const histEntry: KioskMemberPaymentEntry = {
+          id: `mph-${Date.now()}`,
+          orderNumber: order.orderNumber,
+          type: "PURCHASE",
+          method: paymentMethod,
+          amountCents: totalCents,
+          balanceAfterCents: nextBal,
+          itemsSummary,
+          createdAt: order.createdAt,
+        };
+        save(
+          "musafir-kiosk-members",
+          members.map(m =>
+            m.id === member!.id
+              ? { ...m, outstandingCents: nextBal, paymentHistory: [histEntry, ...(m.paymentHistory ?? [])] }
+              : m,
+          ),
+          setMembers,
+        );
         save(
           "musafir-kiosk-ledger",
-          [{ id: `kl-${Date.now()}`, memberId: member.id, entryType: "CREDIT_PURCHASE" as const, amountCents: totalCents, balanceAfterCents: nextBal, description: `Order ${order.orderNumber} (${paymentMethod})`, createdAt: order.createdAt }, ...ledger],
+          [{ id: `kl-${Date.now()}`, memberId: member.id, entryType: "CREDIT_PURCHASE" as const, amountCents: totalCents, balanceAfterCents: nextBal, description: `Order ${order.orderNumber} (${paymentMethod}) — ${itemsSummary}`, createdAt: order.createdAt }, ...ledger],
           setLedger,
         );
       }
@@ -1690,6 +1721,31 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
                     </button>
                   </div>
                 )}
+                {canSeeCode && (m.paymentHistory?.length ?? 0) > 0 && (
+                  <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 10, padding: "8px 10px", display: "grid", gap: 5 }}>
+                    <b style={{ fontSize: "0.76rem", color: "#14532d" }}>
+                      {bn ? "পেমেন্ট ও অর্ডার ইতিহাস" : "Payment & Order History"} ({m.paymentHistory!.length})
+                    </b>
+                    {m.paymentHistory!.slice(0, 10).map(h => (
+                      <div key={h.id} style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 6, fontSize: "0.75rem", borderTop: "1px solid #e2e8f0", paddingTop: 4 }}>
+                        <span>
+                          <b style={{ color: h.type === "REPAYMENT" ? "#166534" : h.type === "REVERSAL" ? "#475569" : "#b45309" }}>
+                            [{h.type}]
+                          </b>{" "}
+                          {h.orderNumber ? <b>{h.orderNumber}</b> : null}
+                          {h.itemsSummary ? ` · ${h.itemsSummary}` : ""}
+                          <small style={{ color: "#64748b", marginLeft: 6 }}>
+                            {new Date(h.createdAt).toLocaleString()}
+                          </small>
+                        </span>
+                        <span>
+                          <b>{formatEuroFromCents(h.amountCents)}</b>{" "}
+                          <small style={{ color: "#64748b" }}>(Bal: {formatEuroFromCents(h.balanceAfterCents)})</small>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -1729,8 +1785,18 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
                       const cents = Math.round((Number(repayEuro) || 0) * 100);
                       if (cents <= 0 || cents > selectedCreditMember.outstandingCents) return;
                       const nextBal = selectedCreditMember.outstandingCents - cents;
-                      save("musafir-kiosk-members", members.map(m => (m.id === selectedCreditMember.id ? { ...m, outstandingCents: nextBal } : m)), setMembers);
-                      save("musafir-kiosk-ledger", [{ id: `kl-${Date.now()}`, memberId: selectedCreditMember.id, entryType: "REPAYMENT" as const, amountCents: -cents, balanceAfterCents: nextBal, description: repayNote || "Repayment", createdAt: new Date().toISOString() }, ...ledger], setLedger);
+                      const createdAt = new Date().toISOString();
+                      const repayHist: KioskMemberPaymentEntry = {
+                        id: `mph-${Date.now()}`,
+                        type: "REPAYMENT",
+                        method: "REPAYMENT",
+                        amountCents: -cents,
+                        balanceAfterCents: nextBal,
+                        itemsSummary: repayNote || "Repayment",
+                        createdAt,
+                      };
+                      save("musafir-kiosk-members", members.map(m => (m.id === selectedCreditMember.id ? { ...m, outstandingCents: nextBal, paymentHistory: [repayHist, ...(m.paymentHistory ?? [])] } : m)), setMembers);
+                      save("musafir-kiosk-ledger", [{ id: `kl-${Date.now()}`, memberId: selectedCreditMember.id, entryType: "REPAYMENT" as const, amountCents: -cents, balanceAfterCents: nextBal, description: repayNote || "Repayment", createdAt }, ...ledger], setLedger);
                       setRepayEuro(""); setRepayNote("");
                     }}>Record Repayment</button>
                   </div>
@@ -1743,8 +1809,18 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
                           <button type="button" onClick={() => {
                             const rev = -l.amountCents;
                             const nextBal = Math.max(0, selectedCreditMember.outstandingCents + rev);
-                            save("musafir-kiosk-members", members.map(m => (m.id === selectedCreditMember.id ? { ...m, outstandingCents: nextBal } : m)), setMembers);
-                            save("musafir-kiosk-ledger", [{ id: `kr-${Date.now()}`, memberId: selectedCreditMember.id, entryType: "REVERSAL" as const, amountCents: rev, balanceAfterCents: nextBal, description: `Reversal of ${l.id}`, createdAt: new Date().toISOString() }, ...ledger], setLedger);
+                            const createdAt = new Date().toISOString();
+                            const revHist: KioskMemberPaymentEntry = {
+                              id: `mph-${Date.now()}`,
+                              type: "REVERSAL",
+                              method: "REVERSAL",
+                              amountCents: rev,
+                              balanceAfterCents: nextBal,
+                              itemsSummary: `Reversal of ${l.id}`,
+                              createdAt,
+                            };
+                            save("musafir-kiosk-members", members.map(m => (m.id === selectedCreditMember.id ? { ...m, outstandingCents: nextBal, paymentHistory: [revHist, ...(m.paymentHistory ?? [])] } : m)), setMembers);
+                            save("musafir-kiosk-ledger", [{ id: `kr-${Date.now()}`, memberId: selectedCreditMember.id, entryType: "REVERSAL" as const, amountCents: rev, balanceAfterCents: nextBal, description: `Reversal of ${l.id}`, createdAt }, ...ledger], setLedger);
                           }} className="icon-button" title="Reverse entry"><RotateCcw size={13} /></button>
                         )}
                       </span>
