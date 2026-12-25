@@ -6,11 +6,13 @@ import {
   LayoutDashboard, Mail, Package, Plus, Printer, RefreshCw, RotateCcw, Search, Shield,
   ShoppingBag, Send, Trash2, UserCheck, UserPlus, Users, Wifi, WifiOff,
 } from "lucide-react";
+import { doc, setDoc } from "firebase/firestore";
 import { useApp } from "../context";
+import { db, isFirebaseConfigured } from "../lib/firebase";
 import { calculateLineTotalCents, calculateTaxCents, canUseCredit, formatEuroFromCents } from "../lib/kiosk-pricing";
 import { downloadKioskCsv } from "../lib/kiosk-csv";
 import { printKioskReceipt } from "../lib/kiosk-receipt";
-import { deduplicateByIdempotencyKey } from "../lib/kiosk-offline-db";
+import { deduplicateByIdempotencyKey, type KioskQueuedTx } from "../lib/kiosk-offline-db";
 
 type KioskSubTab = "pos" | "dashboard" | "products" | "members" | "credit" | "events" | "reports" | "audit";
 type PayMethod = "CASH" | "CARD" | "REVOLUT" | "PAYPAL_FF" | "PAY_LATER" | "MEMBER_CODE";
@@ -163,6 +165,8 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
   const [orders, setOrders] = useState<KioskOrder[]>([]);
   const [expenses, setExpenses] = useState<KioskExpense[]>([]);
   const [auditLogs, setAuditLogs] = useState<KioskAudit[]>([]);
+  const [syncQueue, setSyncQueue] = useState<KioskQueuedTx[]>([]);
+  const [syncing, setSyncing] = useState(false);
 
   // POS state
   const [catFilter, setCatFilter] = useState("All");
@@ -222,8 +226,59 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
     setOrders(loadLS("musafir-kiosk-orders", []));
     setExpenses(loadLS("musafir-kiosk-expenses", []));
     setAuditLogs(loadLS("musafir-kiosk-audit", []));
+    setSyncQueue(loadLS("musafir-kiosk-sync-queue", []));
     setPayConfig(loadLS("musafir-kiosk-pay-config", { revolutTag: "", paypalTag: "", iban: "", beneficiary: "Musafir Cafe Hamburg" }));
+    setOnline(typeof navigator !== "undefined" ? navigator.onLine : true);
+    const goOnline = () => setOnline(true);
+    const goOffline = () => setOnline(false);
+    window.addEventListener("online", goOnline);
+    window.addEventListener("offline", goOffline);
+    return () => {
+      window.removeEventListener("online", goOnline);
+      window.removeEventListener("offline", goOffline);
+    };
   }, []);
+
+  const flushOfflineQueue = async (currentQueue?: KioskQueuedTx[]) => {
+    const queue = currentQueue ?? loadLS<KioskQueuedTx[]>("musafir-kiosk-sync-queue", []);
+    if (!queue.length || syncing) return;
+    setSyncing(true);
+    const remaining: KioskQueuedTx[] = [];
+    let uploaded = 0;
+    try {
+      for (const item of queue) {
+        try {
+          if (db && isFirebaseConfigured) {
+            await setDoc(doc(db, "kioskOrders", item.idempotencyKey), {
+              ...(item.payload as Record<string, unknown>),
+              syncedAt: new Date().toISOString(),
+            });
+          }
+          // Uploaded successfully -> do NOT keep in remaining queue (auto-deleted from local PC!)
+          uploaded += 1;
+        } catch {
+          remaining.push(item);
+        }
+      }
+      save("musafir-kiosk-sync-queue", remaining, setSyncQueue);
+      if (uploaded > 0) {
+        notify(
+          bn
+            ? `✓ ${uploaded}টি অফলাইন অর্ডার সার্ভারে আপলোড হয়ে লোকাল কিউ থেকে মুছে গেছে।`
+            : `✓ Auto-synced ${uploaded} offline record(s) & cleared local queue.`,
+        );
+      }
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  // Automatically upload & delete local offline queue whenever connection returns
+  useEffect(() => {
+    if (online && syncQueue.length > 0) {
+      void flushOfflineQueue(syncQueue);
+    }
+  }, [online]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = <T,>(key: string, val: T, setter: (v: T) => void) => {
     setter(val);
@@ -316,6 +371,31 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
     const dedup = deduplicateByIdempotencyKey(orders, order);
     if (!dedup.accepted) { setErr("Duplicate transaction blocked."); return; }
     save("musafir-kiosk-orders", dedup.next, setOrders);
+
+    if (!online) {
+      // Offline: persist in local PC queue; auto-uploads & auto-deletes when back online
+      const qItem: KioskQueuedTx = {
+        idempotencyKey: order.idempotencyKey,
+        payload: order,
+        createdAt: order.createdAt,
+        status: "QUEUED",
+      };
+      save("musafir-kiosk-sync-queue", [qItem, ...syncQueue], setSyncQueue);
+    } else if (db && isFirebaseConfigured) {
+      void setDoc(doc(db, "kioskOrders", order.idempotencyKey), {
+        ...order,
+        syncedAt: new Date().toISOString(),
+      }).catch(() => {
+        // Network dropped mid-request -> safely queue locally for auto-sync
+        const qItem: KioskQueuedTx = {
+          idempotencyKey: order.idempotencyKey,
+          payload: order,
+          createdAt: order.createdAt,
+          status: "QUEUED",
+        };
+        save("musafir-kiosk-sync-queue", [qItem, ...loadLS<KioskQueuedTx[]>("musafir-kiosk-sync-queue", [])], setSyncQueue);
+      });
+    }
     save(
       "musafir-kiosk-products",
       products.map(p => {
@@ -509,6 +589,7 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
           >
             {online ? <Wifi size={13} /> : <WifiOff size={13} />}
             {online ? "ONLINE" : "OFFLINE"}
+            {syncQueue.length > 0 ? ` · ${syncQueue.length} queued` : ""}
           </button>
         </div>
       </div>
@@ -961,10 +1042,17 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
               {bn ? "সংরক্ষিত হলে POS-এ Revolut বা PayPal সিলেক্ট করলেই অটো-অ্যামাউন্টসহ QR কোড দেখাবে।" : "Once entered, POS automatically generates scannable QR codes & app links prefilled with the exact order amount."}
             </small>
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h2>{bn ? "অডিট লগ ও অফলাইন সিংক" : "Audit Logs & Offline Sync"}</h2>
-            <button type="button" className="button button-dark" onClick={() => notify(online ? "All transactions synced." : "Offline mode active.")}>
-              <RefreshCw size={14} /> Sync Status
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+            <div>
+              <h2 style={{ margin: 0 }}>{bn ? "অডিট লগ ও অফলাইন সিংক" : "Audit Logs & Offline Sync"}</h2>
+              <small style={{ color: "#57534e" }}>
+                {syncQueue.length === 0
+                  ? (bn ? "✓ সব ডেটা সিংক হয়ে গেছে (লোকাল কিউ খালি)।" : "✓ All offline records uploaded & cleared from local PC.")
+                  : (bn ? `⏳ ${syncQueue.length}টি রেকর্ড লোকাল পিসিতে অপেক্ষমাণ — অনলাইন হলে অটো আপলোড ও ডিলিট হবে।` : `⏳ ${syncQueue.length} record(s) queued locally — will auto-upload & delete when online.`)}
+              </small>
+            </div>
+            <button type="button" className="button button-dark" disabled={!online || syncing} onClick={() => void flushOfflineQueue()}>
+              <RefreshCw size={14} /> {syncing ? "Syncing..." : `Sync & Clear Now (${syncQueue.length})`}
             </button>
           </div>
           <small style={{ color: "#92400e" }}>
