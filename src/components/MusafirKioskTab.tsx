@@ -263,7 +263,6 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
   const [lastOrder, setLastOrder] = useState<KioskOrder | null>(null);
   const [thankYouOrder, setThankYouOrder] = useState<KioskOrder | null>(null);
   const [proofRef, setProofRef] = useState("");
-  const [proofImage, setProofImage] = useState<string>("");
   const [weightProduct, setWeightProduct] = useState<KioskProduct | null>(null);
   const [customWeightInput, setCustomWeightInput] = useState("");
   const [weightErr, setWeightErr] = useState("");
@@ -458,7 +457,6 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
     setVerifiedMember(null);
     setVerifyMsg("");
     setProofRef("");
-    setProofImage("");
     setErr("");
     setPayModalOpen(false);
     setProducts(loadLS("musafir-kiosk-products", SEED_PRODUCTS));
@@ -543,7 +541,6 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
         paymentMethod,
         paymentStatus: isDeferred ? "PENDING_CREDIT" : isBankOrPaypal ? "AWAITING_VERIFICATION" : "PAID",
         ...(proofRef.trim() ? { paymentRef: proofRef.trim() } : {}),
-        ...(proofImage ? { paymentProofImage: proofImage } : {}),
         ...(notes.trim() ? { notes: notes.trim() } : {}),
         createdOffline: !online,
         createdAt: new Date().toISOString(),
@@ -625,7 +622,6 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
       setVerifiedMember(null);
       setVerifyMsg("");
       setProofRef("");
-      setProofImage("");
       setPayModalOpen(false);
       notify(bn ? `✓ অর্ডার ${order.orderNumber} সম্পন্ন হয়েছে।` : `✓ Order ${order.orderNumber} completed.`);
     } catch (e) {
@@ -668,44 +664,6 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
     setVerifiedMember(found);
     setVerifyMsg(bn ? "✓ সদস্য যাচাই সম্পন্ন হয়েছে!" : "✓ Member verified!");
     notify(bn ? `✓ ${found.fullName} যাচাই হয়েছে!` : `✓ Verified: ${found.fullName}`);
-  };
-
-  const handleProofUpload = (file: File | undefined) => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result !== "string") return;
-      const img = new Image();
-      img.onload = () => {
-        const MAX_DIM = 1000;
-        const scale = Math.min(1, MAX_DIM / Math.max(img.width, img.height));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          setErr(bn ? "ছবিটি প্রসেস করা যায়নি।" : "Could not process image.");
-          return;
-        }
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        let quality = 0.78;
-        let dataUrl = canvas.toDataURL("image/jpeg", quality);
-        while (dataUrl.length > 700_000 && quality > 0.35) {
-          quality -= 0.12;
-          dataUrl = canvas.toDataURL("image/jpeg", quality);
-        }
-        if (dataUrl.length > 900_000) {
-          setErr(bn ? "ছবিটি কম্প্রেস করার পরও বড়। দয়া করে ছোট স্ক্রিনশট দিন।" : "Screenshot is still too large after compression. Please choose a smaller image.");
-          return;
-        }
-        setErr("");
-        setProofImage(dataUrl);
-        notify(bn ? "✓ স্ক্রিনশট কম্প্রেস করে যুক্ত হয়েছে।" : "✓ Screenshot compressed & attached.");
-      };
-      img.onerror = () => setErr(bn ? "অবৈধ ছবি ফাইল।" : "Invalid image file.");
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
   };
 
   const markOrderVerifiedPaid = (orderId: string) => {
@@ -1482,31 +1440,16 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
                 )}
 
                 {(paymentMethod === "REVOLUT" || paymentMethod === "PAYPAL_FF") && (
-                  <div style={{ background: "#faf8f5", border: "1px solid #d6cbb5", borderRadius: 12, padding: 10, display: "grid", gap: 7 }}>
-                    <b style={{ fontSize: "0.78rem", color: "#14532d" }}>
-                      {bn ? "পেমেন্ট প্রুফ দিন (ট্রানজেকশন নম্বর বা স্ক্রিনশট):" : "Upload Payment Proof (Transaction # or Screenshot):"}
+                  <div style={{ background: "#faf8f5", border: "1px solid #d6cbb5", borderRadius: 12, padding: 10, display: "grid", gap: 6 }}>
+                    <b style={{ fontSize: "0.8rem", color: "#14532d" }}>
+                      {bn ? "ট্রানজেকশন / রেফারেন্স নম্বর:" : "Transaction / Reference Number:"}
                     </b>
                     <input
                       value={proofRef}
                       onChange={e => setProofRef(e.target.value)}
-                      placeholder={bn ? "ট্রানজেকশন / রেফারেন্স নম্বর (ঐচ্ছিক)" : "Transaction / reference number (optional)"}
-                      style={{ padding: "8px 10px", borderRadius: 8, border: "1px solid #d6d3d1", fontSize: "0.82rem", background: "#fff" }}
+                      placeholder={bn ? "রেফারেন্স বা ট্রানজেকশন নম্বর লিখুন (ঐচ্ছিক)" : "Enter reference / transaction number (optional)"}
+                      style={{ padding: "10px 12px", borderRadius: 8, border: "1px solid #d6d3d1", fontSize: "0.85rem", background: "#fff" }}
                     />
-                    <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: "0.76rem", color: "#57534e", cursor: "pointer" }}>
-                      <span>{bn ? "স্ক্রিনশট আপলোড করুন:" : "Upload screenshot:"}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={e => handleProofUpload(e.target.files?.[0])}
-                        style={{ fontSize: "0.72rem", maxWidth: 200 }}
-                      />
-                    </label>
-                    {proofImage && (
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <img src={proofImage} alt="Payment proof" style={{ width: 52, height: 52, objectFit: "cover", borderRadius: 6, border: "1px solid #86efac" }} />
-                        <small style={{ color: "#166534", fontWeight: 700 }}>{bn ? "✓ স্ক্রিনশট যুক্ত হয়েছে" : "✓ Screenshot attached"}</small>
-                      </div>
-                    )}
                   </div>
                 )}
 
