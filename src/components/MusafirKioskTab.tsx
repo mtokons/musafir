@@ -125,7 +125,9 @@ interface KioskOrder {
   taxCents: number;
   totalCents: number;
   paymentMethod: PayMethod;
-  paymentStatus: "PAID" | "PENDING_CREDIT";
+  paymentStatus: "PAID" | "AWAITING_VERIFICATION" | "PENDING_CREDIT";
+  paymentRef?: string;
+  paymentProofImage?: string; // Uploaded screenshot (data URL)
   notes?: string;
   createdOffline: boolean;
   createdAt: string;
@@ -203,6 +205,8 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
   const [enteredSecretCode, setEnteredSecretCode] = useState("");
   const [receiptEmail, setReceiptEmail] = useState("");
   const [lastOrder, setLastOrder] = useState<KioskOrder | null>(null);
+  const [proofRef, setProofRef] = useState("");
+  const [proofImage, setProofImage] = useState<string>("");
   const [err, setErr] = useState("");
   const [payConfig, setPayConfig] = useState<KioskPayConfig>(DEFAULT_PAY_CONFIG);
 
@@ -385,6 +389,7 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
     }));
     const taxCents = cart.reduce((s, c, idx) => s + calculateTaxCents(orderItems[idx].lineTotalCents, c.product.taxRateBps), 0);
     const idempotencyKey = `mk-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const isBankOrPaypal = paymentMethod === "REVOLUT" || paymentMethod === "PAYPAL_FF";
     const order: KioskOrder = {
       id: `ko-${Date.now()}`,
       orderNumber: `MK-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${String(orders.length + 1).padStart(4, "0")}`,
@@ -401,7 +406,9 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
       taxCents,
       totalCents,
       paymentMethod,
-      paymentStatus: isDeferred ? "PENDING_CREDIT" : "PAID",
+      paymentStatus: isDeferred ? "PENDING_CREDIT" : isBankOrPaypal ? "AWAITING_VERIFICATION" : "PAID",
+      ...(proofRef.trim() ? { paymentRef: proofRef.trim() } : {}),
+      ...(proofImage ? { paymentProofImage: proofImage } : {}),
       notes: notes.trim() || undefined,
       createdOffline: !online,
       createdAt: new Date().toISOString(),
@@ -461,9 +468,44 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
     setDiscountEuro("0");
     setNotes("");
     setEnteredSecretCode("");
+    setProofRef("");
+    setProofImage("");
     setPayModalOpen(false);
     notify(bn ? `অর্ডার ${order.orderNumber} সম্পন্ন হয়েছে।` : `Order ${order.orderNumber} completed.`);
   };
+
+  const handleProofUpload = (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 1_500_000) {
+      setErr(bn ? "ছবিটি খুব বড় (সর্বোচ্চ ১.৫ MB)।" : "Image too large (max 1.5 MB).");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") setProofImage(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const markOrderVerifiedPaid = (orderId: string) => {
+    save(
+      "musafir-kiosk-orders",
+      orders.map(o => (o.id === orderId ? { ...o, paymentStatus: "PAID" as const } : o)),
+      setOrders,
+    );
+    log("PAYMENT_VERIFIED", orderId);
+    notify(bn ? "✓ পেমেন্ট ভেরিফাই ও PAID হিসেবে চিহ্নিত হয়েছে।" : "✓ Payment verified & marked PAID.");
+  };
+
+  const buildOrderBillQrText = (o: KioskOrder) =>
+    [
+      `MUSAFIR KIOSK BILL`,
+      `Order: ${o.orderNumber}`,
+      `Total: ${formatEuroFromCents(o.totalCents)}`,
+      `Method: ${o.paymentMethod} (${o.paymentStatus})`,
+      o.paymentRef ? `Ref: ${o.paymentRef}` : "",
+      ...o.items.map(i => `${i.name} (${i.qtyLabel}): ${formatEuroFromCents(i.lineTotalCents)}`),
+    ].filter(Boolean).join("\n");
 
   const saveKioskProduct = (e: FormEvent) => {
     e.preventDefault();
@@ -749,9 +791,25 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
             </div>
 
             {lastOrder && (
-              <div style={{ margin: "0 12px 10px", background: "#f0fdf4", border: "1.5px solid #16a34a", borderRadius: 12, padding: 10, display: "grid", gap: 6 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 5, color: "#14532d", fontWeight: 800, fontSize: "0.84rem" }}>
-                  <CheckCircle2 size={16} /> {bn ? "অর্ডার সম্পন্ন" : "Order Complete"} · {lastOrder.orderNumber}
+              <div style={{ margin: "0 12px 10px", background: "#f0fdf4", border: "1.5px solid #16a34a", borderRadius: 12, padding: 10, display: "grid", gap: 6, textAlign: "center" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 5, color: "#14532d", fontWeight: 800, fontSize: "0.86rem" }}>
+                  <CheckCircle2 size={16} /> {bn ? "অর্ডার নিশ্চিত হয়েছে" : "Order Confirmed"} · {lastOrder.orderNumber}
+                </div>
+                <small style={{ color: lastOrder.paymentStatus === "PAID" ? "#166534" : "#92400e", fontWeight: 700 }}>
+                  {lastOrder.paymentStatus === "AWAITING_VERIFICATION"
+                    ? (bn ? "পেমেন্ট যাচাইয়ের অপেক্ষায়" : "Awaiting Payment Verification")
+                    : lastOrder.paymentStatus}
+                  {lastOrder.paymentRef ? ` · Ref: ${lastOrder.paymentRef}` : ""}
+                </small>
+                <div style={{ display: "grid", justifyItems: "center", padding: "4px 0" }}>
+                  <img
+                    src={qrUrl(buildOrderBillQrText(lastOrder))}
+                    alt="Scan for digital bill"
+                    style={{ width: 120, height: 120, borderRadius: 8, background: "#fff", padding: 4, border: "1px solid #86efac" }}
+                  />
+                  <small style={{ fontSize: "0.68rem", color: "#166534", marginTop: 2 }}>
+                    {bn ? "ফোনে বিল সংরক্ষণ করতে QR স্ক্যান করুন" : "Scan QR with your phone for your bill"}
+                  </small>
                 </div>
                 <div style={{ display: "flex", gap: 6 }}>
                   <button
@@ -1067,6 +1125,35 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
                   </select>
                 )}
 
+                {(paymentMethod === "REVOLUT" || paymentMethod === "PAYPAL_FF") && (
+                  <div style={{ background: "#faf8f5", border: "1px solid #d6cbb5", borderRadius: 12, padding: 10, display: "grid", gap: 7 }}>
+                    <b style={{ fontSize: "0.78rem", color: "#14532d" }}>
+                      {bn ? "পেমেন্ট প্রুফ দিন (ট্রানজেকশন নম্বর বা স্ক্রিনশট):" : "Upload Payment Proof (Transaction # or Screenshot):"}
+                    </b>
+                    <input
+                      value={proofRef}
+                      onChange={e => setProofRef(e.target.value)}
+                      placeholder={bn ? "ট্রানজেকশন / রেফারেন্স নম্বর (ঐচ্ছিক)" : "Transaction / reference number (optional)"}
+                      style={{ padding: "8px 10px", borderRadius: 8, border: "1px solid #d6d3d1", fontSize: "0.82rem", background: "#fff" }}
+                    />
+                    <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: "0.76rem", color: "#57534e", cursor: "pointer" }}>
+                      <span>{bn ? "স্ক্রিনশট আপলোড করুন:" : "Upload screenshot:"}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={e => handleProofUpload(e.target.files?.[0])}
+                        style={{ fontSize: "0.72rem", maxWidth: 200 }}
+                      />
+                    </label>
+                    {proofImage && (
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <img src={proofImage} alt="Payment proof" style={{ width: 52, height: 52, objectFit: "cover", borderRadius: 6, border: "1px solid #86efac" }} />
+                        <small style={{ color: "#166534", fontWeight: 700 }}>{bn ? "✓ স্ক্রিনশট যুক্ত হয়েছে" : "✓ Screenshot attached"}</small>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <input value={notes} onChange={e => setNotes(e.target.value)} placeholder={bn ? "নোট (ঐচ্ছিক)" : "Order note (optional)"} style={{ padding: "8px 10px", borderRadius: 10, border: "1px solid #d6d3d1", fontSize: "0.82rem" }} />
                 {err && <p className="form-error">{err}</p>}
                 <button type="button" onClick={handleCheckout} className="button button-dark" style={{ width: "100%", padding: "12px", fontSize: "0.95rem" }}>
@@ -1080,13 +1167,48 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
 
       {/* DASHBOARD */}
       {subTab === "dashboard" && (
-        <div className="metric-grid">
-          <div className="metric-card"><span>Total Kiosk Sales</span><b>{formatEuroFromCents(activeTotalSales)}</b></div>
-          <div className="metric-card"><span>Cash</span><b>{formatEuroFromCents(cashSales)}</b></div>
-          <div className="metric-card"><span>Card (External)</span><b>{formatEuroFromCents(cardSales)}</b></div>
-          <div className="metric-card"><span>Revolut / PayPal (F&amp;F)</span><b>{formatEuroFromCents(cashlessTransferSales)}</b></div>
-          <div className="metric-card"><span>Pay Later / Member Code</span><b>{formatEuroFromCents(payLaterSales)}</b></div>
-          <div className="metric-card"><span>Outstanding Credit</span><b>{formatEuroFromCents(outstandingTotal)}</b></div>
+        <div style={{ display: "grid", gap: 16 }}>
+          <div className="metric-grid">
+            <div className="metric-card"><span>Total Kiosk Sales</span><b>{formatEuroFromCents(activeTotalSales)}</b></div>
+            <div className="metric-card"><span>Cash</span><b>{formatEuroFromCents(cashSales)}</b></div>
+            <div className="metric-card"><span>Card (External)</span><b>{formatEuroFromCents(cardSales)}</b></div>
+            <div className="metric-card"><span>Revolut / PayPal (F&amp;F)</span><b>{formatEuroFromCents(cashlessTransferSales)}</b></div>
+            <div className="metric-card"><span>Pay Later / Member Code</span><b>{formatEuroFromCents(payLaterSales)}</b></div>
+            <div className="metric-card"><span>Outstanding Credit</span><b>{formatEuroFromCents(outstandingTotal)}</b></div>
+          </div>
+
+          <section className="data-card">
+            <h2>{bn ? "কিয়স্ক অর্ডার ও পেমেন্ট যাচাই" : "Kiosk Orders & Payment Verification"}</h2>
+            {orders.length === 0 ? (
+              <p className="data-empty">No kiosk orders yet.</p>
+            ) : (
+              orders.map(o => (
+                <div key={o.id} style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "10px 0", borderBottom: "1px solid #f5f5f4", fontSize: "0.84rem" }}>
+                  <div>
+                    <b>{o.orderNumber}</b> · {o.paymentMethod} ·{" "}
+                    <span style={{ fontWeight: 700, color: o.paymentStatus === "PAID" ? "#166534" : "#b45309" }}>
+                      {o.paymentStatus}
+                    </span>
+                    {o.paymentRef && <div style={{ fontSize: "0.76rem", color: "#44403c" }}>Tx Ref: <b>{o.paymentRef}</b></div>}
+                    {o.memberCode && <div style={{ fontSize: "0.76rem", color: "#57534e" }}>Member: {o.memberCode}</div>}
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    {o.paymentProofImage && (
+                      <a href={o.paymentProofImage} target="_blank" rel="noreferrer" title="View uploaded screenshot">
+                        <img src={o.paymentProofImage} alt="Proof" style={{ width: 38, height: 38, objectFit: "cover", borderRadius: 6, border: "1px solid #cbd5e1" }} />
+                      </a>
+                    )}
+                    <b style={{ color: "#14532d" }}>{formatEuroFromCents(o.totalCents)}</b>
+                    {o.paymentStatus === "AWAITING_VERIFICATION" && isManager && (
+                      <button type="button" className="button button-dark" style={{ fontSize: "0.72rem", padding: "5px 10px" }} onClick={() => markOrderVerifiedPaid(o.id)}>
+                        ✓ Confirm Paid
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </section>
         </div>
       )}
 
