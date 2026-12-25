@@ -203,6 +203,8 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
   const [payModalOpen, setPayModalOpen] = useState(false);
   const [memberId, setMemberId] = useState("");
   const [enteredSecretCode, setEnteredSecretCode] = useState("");
+  const [verifiedMember, setVerifiedMember] = useState<KioskMember | null>(null);
+  const [verifyMsg, setVerifyMsg] = useState("");
   const [receiptEmail, setReceiptEmail] = useState("");
   const [lastOrder, setLastOrder] = useState<KioskOrder | null>(null);
   const [proofRef, setProofRef] = useState("");
@@ -351,10 +353,12 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
     let member: KioskMember | undefined;
     const isDeferred = paymentMethod === "PAY_LATER" || paymentMethod === "MEMBER_CODE";
     if (paymentMethod === "MEMBER_CODE") {
-      const code = enteredSecretCode.trim();
-      if (!code) { setErr("Enter the member's 6-digit Member Code PIN."); return; }
-      member = members.find(m => m.secretCode && m.secretCode.toLowerCase() === code.toLowerCase() && m.status === "ACTIVE");
-      if (!member) { setErr("Invalid or inactive 6-digit Member Code."); return; }
+      if (!verifiedMember) {
+        setErr(bn ? "অর্ডার নিশ্চিত করার আগে 'কোড যাচাই করুন' বাটনে ক্লিক করুন।" : "Please verify the 6-digit Member Code before confirming payment.");
+        return;
+      }
+      member = members.find(m => m.id === verifiedMember.id && m.status === "ACTIVE");
+      if (!member) { setErr("Invalid or inactive Member Code."); return; }
       const effectiveLimitCents = Math.max(5000, member.depositCents ?? 0, member.creditLimitCents);
       if (member.outstandingCents + totalCents > effectiveLimitCents) {
         setErr(
@@ -468,10 +472,41 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
     setDiscountEuro("0");
     setNotes("");
     setEnteredSecretCode("");
+    setVerifiedMember(null);
+    setVerifyMsg("");
     setProofRef("");
     setProofImage("");
     setPayModalOpen(false);
     notify(bn ? `অর্ডার ${order.orderNumber} সম্পন্ন হয়েছে।` : `Order ${order.orderNumber} completed.`);
+  };
+
+  const verifyMemberCode = () => {
+    setErr("");
+    setVerifyMsg("");
+    const code = enteredSecretCode.trim();
+    if (!/^\d{6}$/.test(code)) {
+      setVerifiedMember(null);
+      setErr(bn ? "৬ সংখ্যার সঠিক মেম্বার PIN লিখুন।" : "Please enter a valid 6-digit Member Code PIN.");
+      return;
+    }
+    const found = members.find(m => m.secretCode === code && m.status === "ACTIVE");
+    if (!found) {
+      setVerifiedMember(null);
+      setErr(bn ? "কোড মেলেনি বা সদস্য নিষ্ক্রিয়।" : "Member Code not found or inactive.");
+      return;
+    }
+    const effectiveLimitCents = Math.max(5000, found.depositCents ?? 0, found.creditLimitCents);
+    if (found.outstandingCents + totalCents > effectiveLimitCents) {
+      setVerifiedMember(null);
+      setErr(
+        bn
+          ? `বাকি সীমা অতিক্রম করেছে! সর্বোচ্চ বাকি সীমা ${formatEuroFromCents(effectiveLimitCents)}।`
+          : `Credit limit exceeded! Max allowed due is ${formatEuroFromCents(effectiveLimitCents)}.`,
+      );
+      return;
+    }
+    setVerifiedMember(found);
+    setVerifyMsg(bn ? "✓ সদস্য যাচাই সম্পন্ন হয়েছে!" : "✓ Member verified!");
   };
 
   const handleProofUpload = (file: File | undefined) => {
@@ -1101,18 +1136,46 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
                   <div style={{ background: "#fefce8", border: "2px solid #eab308", borderRadius: 12, padding: 12, display: "grid", gap: 8 }}>
                     <b style={{ color: "#854d0e", fontSize: "0.84rem" }}>
                       ⭐ {bn
-                        ? "অ্যাডমিন অনুমোদিত ক্লাব সদস্য: এখন টাকা না দিয়ে আপনার ৬ সংখ্যার ID কোড/PIN দিয়ে পেমেন্ট করুন! (ডিপোজিট না থাকলে সর্বোচ্চ €50.00 বাকি)"
-                        : "Club Members: Use your Admin-issued 6-digit Member Code PIN instead of paying now! (Max €50.00 due without deposit)"}
+                        ? "অ্যাডমিন অনুমোদিত ক্লাব সদস্য: আপনার ৬ সংখ্যার PIN দিয়ে যাচাই করে পেমেন্ট নিশ্চিত করুন! (ডিপোজিট না থাকলে সর্বোচ্চ €50.00 বাকি)"
+                        : "Club Members: Verify your 6-digit Member Code PIN before confirming payment! (Max €50.00 due without deposit)"}
                     </b>
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      maxLength={6}
-                      value={enteredSecretCode}
-                      onChange={e => setEnteredSecretCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                      placeholder={bn ? "৬ সংখ্যার মেম্বার PIN লিখুন" : "Enter 6-digit Member Code PIN"}
-                      style={{ padding: "10px 12px", borderRadius: 10, border: "2px solid #eab308", fontSize: "1.1rem", letterSpacing: "0.25em", textAlign: "center", fontWeight: 700, background: "#fff" }}
-                    />
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={enteredSecretCode}
+                        onChange={e => {
+                          setEnteredSecretCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                          setVerifiedMember(null);
+                          setVerifyMsg("");
+                        }}
+                        placeholder={bn ? "৬ সংখ্যার PIN" : "6-digit PIN"}
+                        style={{ flex: 1, padding: "10px 12px", borderRadius: 10, border: "2px solid #eab308", fontSize: "1.1rem", letterSpacing: "0.25em", textAlign: "center", fontWeight: 700, background: "#fff" }}
+                      />
+                      <button
+                        type="button"
+                        onClick={verifyMemberCode}
+                        className="button button-dark"
+                        style={{ whiteSpace: "nowrap", padding: "10px 14px" }}
+                      >
+                        {bn ? "যাচাই করুন" : "Verify Code"}
+                      </button>
+                    </div>
+                    {verifiedMember && (
+                      <div style={{ background: "#f0fdf4", border: "1.5px solid #16a34a", borderRadius: 10, padding: "8px 10px", fontSize: "0.78rem", color: "#14532d", display: "grid", gap: 2 }}>
+                        <b>{verifyMsg}</b>
+                        <div><b>{verifiedMember.memberCode}</b> — {verifiedMember.fullName}</div>
+                        <div>
+                          {bn ? "বর্তমান বাকি:" : "Current Due:"} <b>{formatEuroFromCents(verifiedMember.outstandingCents)}</b> ·{" "}
+                          {bn ? "সীমা:" : "Limit:"} <b>{formatEuroFromCents(Math.max(5000, verifiedMember.depositCents ?? 0, verifiedMember.creditLimitCents))}</b>
+                        </div>
+                        <div>
+                          {bn ? "এই অর্ডারের পর বাকি:" : "Balance After Order:"}{" "}
+                          <b style={{ color: "#b45309" }}>{formatEuroFromCents(verifiedMember.outstandingCents + totalCents)}</b>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1156,7 +1219,13 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
 
                 <input value={notes} onChange={e => setNotes(e.target.value)} placeholder={bn ? "নোট (ঐচ্ছিক)" : "Order note (optional)"} style={{ padding: "8px 10px", borderRadius: 10, border: "1px solid #d6d3d1", fontSize: "0.82rem" }} />
                 {err && <p className="form-error">{err}</p>}
-                <button type="button" onClick={handleCheckout} className="button button-dark" style={{ width: "100%", padding: "12px", fontSize: "0.95rem" }}>
+                <button
+                  type="button"
+                  disabled={paymentMethod === "MEMBER_CODE" && !verifiedMember}
+                  onClick={handleCheckout}
+                  className="button button-dark"
+                  style={{ width: "100%", padding: "12px", fontSize: "0.95rem", opacity: paymentMethod === "MEMBER_CODE" && !verifiedMember ? 0.45 : 1 }}
+                >
                   ✓ {bn ? "অর্ডার নিশ্চিত করুন" : "Confirm & Complete Order"} ({formatEuroFromCents(totalCents)})
                 </button>
               </div>
