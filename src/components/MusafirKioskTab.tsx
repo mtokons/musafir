@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  Banknote, BarChart3, Calendar, CheckCircle2, CreditCard, Download, Edit3, KeyRound,
+  Banknote, BarChart3, Building2, Calendar, CheckCircle2, CreditCard, Download, Edit3, KeyRound,
   LayoutDashboard, Mail, Package, Plus, Printer, RefreshCw, RotateCcw, Search, Shield,
-  ShoppingBag, Trash2, UserCheck, UserPlus, Users, Wifi, WifiOff,
+  ShoppingBag, Send, Trash2, UserCheck, UserPlus, Users, Wifi, WifiOff,
 } from "lucide-react";
 import { useApp } from "../context";
 import { calculateLineTotalCents, calculateTaxCents, canUseCredit, formatEuroFromCents } from "../lib/kiosk-pricing";
@@ -13,7 +13,7 @@ import { printKioskReceipt } from "../lib/kiosk-receipt";
 import { deduplicateByIdempotencyKey } from "../lib/kiosk-offline-db";
 
 type KioskSubTab = "pos" | "dashboard" | "products" | "members" | "credit" | "events" | "reports" | "audit";
-type PayMethod = "CASH" | "CARD" | "PAY_LATER" | "MEMBER_CODE";
+type PayMethod = "CASH" | "CARD" | "N26" | "PAYPAL_FF" | "PAY_LATER" | "MEMBER_CODE";
 
 interface KioskProduct {
   id: string;
@@ -426,7 +426,8 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
   const activeTotalSales = orders.reduce((s, o) => s + o.totalCents, 0);
   const cashSales = orders.filter(o => o.paymentMethod === "CASH").reduce((s, o) => s + o.totalCents, 0);
   const cardSales = orders.filter(o => o.paymentMethod === "CARD").reduce((s, o) => s + o.totalCents, 0);
-  const payLaterSales = orders.filter(o => o.paymentMethod === "PAY_LATER").reduce((s, o) => s + o.totalCents, 0);
+  const cashlessTransferSales = orders.filter(o => o.paymentMethod === "N26" || o.paymentMethod === "PAYPAL_FF").reduce((s, o) => s + o.totalCents, 0);
+  const payLaterSales = orders.filter(o => o.paymentMethod === "PAY_LATER" || o.paymentMethod === "MEMBER_CODE").reduce((s, o) => s + o.totalCents, 0);
   const outstandingTotal = members.reduce((s, m) => s + m.outstandingCents, 0);
   const expenseTotal = expenses.reduce((s, e) => s + e.amountCents, 0);
   const selectedCreditMember = members.find(m => m.id === cMemberId) ?? members[0];
@@ -556,6 +557,8 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
               {([
                 { id: "CASH", label: "Cash", icon: Banknote },
                 { id: "CARD", label: "Card", icon: CreditCard },
+                { id: "N26", label: "N26 Bank", icon: Building2 },
+                { id: "PAYPAL_FF", label: "PayPal (F&F)", icon: Send },
                 { id: "MEMBER_CODE", label: "Member Code", icon: KeyRound },
                 { id: "PAY_LATER", label: "Pay Later", icon: UserCheck },
               ] as const).map(({ id, label, icon: Icon }) => (
@@ -570,6 +573,20 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
                 </button>
               ))}
             </div>
+
+            {paymentMethod === "N26" && (
+              <div style={{ background: "#f0f9ff", border: "1px solid #bae6fd", borderRadius: 10, padding: 10, fontSize: "0.76rem", color: "#0c4a6e" }}>
+                <b>{bn ? "N26 ব্যাংক ট্রান্সফার (ক্যাশলেস):" : "N26 Bank Transfer (Cashless):"}</b>{" "}
+                {bn ? "গ্রাহক N26-এ পেমেন্ট সম্পন্ন করার পর অর্ডার নিশ্চিত করুন। (রেফারেন্স নোটে লিখতে পারেন)" : "Confirm once the customer completes the N26 transfer. Optional reference can go in Order Note."}
+              </div>
+            )}
+
+            {paymentMethod === "PAYPAL_FF" && (
+              <div style={{ background: "#f0f9ff", border: "1px solid #bae6fd", borderRadius: 10, padding: 10, fontSize: "0.76rem", color: "#0c4a6e" }}>
+                <b>{bn ? "PayPal Friends & Family (প্রাইভেট ক্যাশলেস):" : "PayPal Friends & Family (Private Cashless):"}</b>{" "}
+                {bn ? "প্রাইভেট Friends & Family পেমেন্ট পাওয়ার পর অর্ডার নিশ্চিত করুন।" : "Confirm once the private Friends & Family transfer is received."}
+              </div>
+            )}
 
             {paymentMethod === "MEMBER_CODE" && (
               <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 10, padding: 10, display: "grid", gap: 6 }}>
@@ -653,7 +670,8 @@ export function MusafirKioskTab({ notify }: { notify: (msg: string) => void }) {
           <div className="metric-card"><span>Total Kiosk Sales</span><b>{formatEuroFromCents(activeTotalSales)}</b></div>
           <div className="metric-card"><span>Cash</span><b>{formatEuroFromCents(cashSales)}</b></div>
           <div className="metric-card"><span>Card (External)</span><b>{formatEuroFromCents(cardSales)}</b></div>
-          <div className="metric-card"><span>Pay Later</span><b>{formatEuroFromCents(payLaterSales)}</b></div>
+          <div className="metric-card"><span>N26 / PayPal (F&amp;F)</span><b>{formatEuroFromCents(cashlessTransferSales)}</b></div>
+          <div className="metric-card"><span>Pay Later / Member Code</span><b>{formatEuroFromCents(payLaterSales)}</b></div>
           <div className="metric-card"><span>Outstanding Credit</span><b>{formatEuroFromCents(outstandingTotal)}</b></div>
         </div>
       )}
