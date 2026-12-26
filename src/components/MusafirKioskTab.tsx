@@ -1129,8 +1129,8 @@ export function MusafirKioskTab({
               ))}
             </div>
 
-            {/* Mini Compact Product Cards (Customer sees only Product & Price before buy) */}
-            <div style={{ flex: 1, padding: 12, display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fill, minmax(108px, 1fr))", alignContent: "start" }}>
+            {/* Fixed Half-Size Mini Product Cards (never stretch on wide tablets) */}
+            <div style={{ flex: 1, padding: 12, display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fill, 86px)", justifyContent: "start", alignContent: "start" }}>
               {filteredProducts.map(p => {
                 const inCart = cart.find(c => c.product.id === p.id);
                 return (
@@ -1140,11 +1140,12 @@ export function MusafirKioskTab({
                     onClick={() => (p.isWeightBased ? openWeightModal(p) : addCartItem(p))}
                     style={{
                       position: "relative",
-                      borderRadius: 12,
+                      width: 86,
+                      borderRadius: 10,
                       overflow: "hidden",
                       background: "#fff",
                       border: inCart ? "2px solid #14532d" : "1px solid #e2dac9",
-                      boxShadow: inCart ? "0 4px 12px rgba(20,83,45,0.2)" : "0 2px 6px rgba(28,25,23,0.06)",
+                      boxShadow: inCart ? "0 3px 10px rgba(20,83,45,0.22)" : "0 1px 4px rgba(28,25,23,0.06)",
                       display: "flex",
                       flexDirection: "column",
                       padding: 0,
@@ -1155,25 +1156,23 @@ export function MusafirKioskTab({
                     }}
                   >
                     {inCart && (
-                      <span style={{ position: "absolute", top: 4, right: 4, background: "#b48a3e", color: "#fff", borderRadius: 999, padding: "1px 5px", fontSize: "0.62rem", fontWeight: 800, zIndex: 2, boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }}>
+                      <span style={{ position: "absolute", top: 3, right: 3, background: "#b48a3e", color: "#fff", borderRadius: 999, padding: "0 4px", fontSize: "0.56rem", fontWeight: 800, zIndex: 2, lineHeight: "14px" }}>
                         {inCart.quantity}{p.isWeightBased ? "g" : "×"}
                       </span>
                     )}
                     <img
                       src={resolveKioskImage(p)}
                       alt={p.name}
-                      style={{ width: "100%", height: 68, objectFit: "cover", display: "block" }}
+                      style={{ width: "100%", height: 48, objectFit: "cover", display: "block" }}
                     />
-                    <div style={{ width: "100%", padding: "6px 7px 7px", background: "#fff", display: "flex", flexDirection: "column", gap: 2, flex: 1 }}>
-                      <b style={{ fontSize: "0.75rem", color: "#1c1917", lineHeight: 1.18 }}>{p.name}</b>
-                      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 3, marginTop: "auto" }}>
-                        <b style={{ fontSize: "0.84rem", color: "#14532d" }}>
-                          {formatEuroFromCents(p.sellingPriceCents)}
-                          {p.isWeightBased && (
-                            <span style={{ fontSize: "0.6rem", fontWeight: 600, color: "#78716c" }}>/{p.pricingStepQty}g</span>
-                          )}
-                        </b>
-                      </div>
+                    <div style={{ width: "100%", padding: "4px 5px 5px", background: "#fff", display: "flex", flexDirection: "column", gap: 1, flex: 1 }}>
+                      <b style={{ fontSize: "0.64rem", color: "#1c1917", lineHeight: 1.15, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>{p.name}</b>
+                      <b style={{ fontSize: "0.7rem", color: "#14532d", marginTop: "auto" }}>
+                        {formatEuroFromCents(p.sellingPriceCents)}
+                        {p.isWeightBased && (
+                          <span style={{ fontSize: "0.52rem", fontWeight: 600, color: "#78716c" }}>/{p.pricingStepQty}g</span>
+                        )}
+                      </b>
                     </div>
                   </button>
                 );
