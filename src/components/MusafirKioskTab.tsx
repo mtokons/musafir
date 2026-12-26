@@ -12,6 +12,7 @@ import { db, isFirebaseConfigured } from "../lib/firebase";
 import { calculateLineTotalCents, calculateTaxCents, canUseCredit, formatEuroFromCents } from "../lib/kiosk-pricing";
 import { downloadKioskCsv } from "../lib/kiosk-csv";
 import { printKioskReceipt } from "../lib/kiosk-receipt";
+import { printKioskPaymentPoster } from "../lib/kiosk-payment-poster";
 import { deduplicateByIdempotencyKey, type KioskQueuedTx } from "../lib/kiosk-offline-db";
 
 type KioskSubTab = "pos" | "dashboard" | "products" | "members" | "credit" | "events" | "reports" | "audit";
@@ -1912,9 +1913,14 @@ export function MusafirKioskTab({
         <section className="data-card" style={{ display: "grid", gap: 12 }}>
           <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
             <h2>{bn ? "রিপোর্ট ও CSV এক্সপোর্ট" : "Reports & CSV Export"}</h2>
-            <button type="button" className="button button-dark" onClick={() => downloadKioskCsv("musafir-kiosk-sales.csv", ["Order", "Event", "Method", "Member", "Total EUR", "Date"], orders.map(o => [o.orderNumber, o.eventName, o.paymentMethod, o.memberCode ?? "", (o.totalCents / 100).toFixed(2), o.createdAt]))}>
-              <Download size={14} /> Export Sales CSV
-            </button>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button type="button" className="button admin-secondary" onClick={() => printKioskPaymentPoster(payConfig)}>
+                <Printer size={14} /> {bn ? "ব্যাংক ও PayPal QR PDF" : "Print Bank & PayPal QR PDF"}
+              </button>
+              <button type="button" className="button button-dark" onClick={() => downloadKioskCsv("musafir-kiosk-sales.csv", ["Order", "Event", "Method", "Member", "Total EUR", "Date"], orders.map(o => [o.orderNumber, o.eventName, o.paymentMethod, o.memberCode ?? "", (o.totalCents / 100).toFixed(2), o.createdAt]))}>
+                <Download size={14} /> Export Sales CSV
+              </button>
+            </div>
           </div>
           <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))" }}>
             <div><small>Revenue</small><b style={{ display: "block", fontSize: "1.2rem" }}>{formatEuroFromCents(activeTotalSales)}</b></div>
@@ -1929,9 +1935,14 @@ export function MusafirKioskTab({
       {subTab === "audit" && (
         <section className="data-card" style={{ display: "grid", gap: 14 }}>
           <div style={{ background: "#faf8f5", border: "1px solid #e7e5e4", borderRadius: 12, padding: 14, display: "grid", gap: 8 }}>
-            <h3 style={{ margin: 0, fontSize: "0.95rem", color: "#14532d" }}>
-              {bn ? "ক্যাশলেস QR পেমেন্ট সেটিংস (Revolut / PayPal / SEPA)" : "Cashless QR Payment Settings (Revolut / PayPal / SEPA)"}
-            </h3>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+              <h3 style={{ margin: 0, fontSize: "0.95rem", color: "#14532d" }}>
+                {bn ? "ক্যাশলেস QR পেমেন্ট সেটিংস (Revolut / PayPal / SEPA)" : "Cashless QR Payment Settings (Revolut / PayPal / SEPA)"}
+              </h3>
+              <button type="button" className="button button-dark" style={{ fontSize: "0.78rem", padding: "7px 12px" }} onClick={() => printKioskPaymentPoster(payConfig)}>
+                <Printer size={14} /> {bn ? "QR PDF প্রিন্ট করুন" : "Print Bank & PayPal QR PDF"}
+              </button>
+            </div>
             <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))" }}>
               <input value={payConfig.beneficiary} onChange={e => save("musafir-kiosk-pay-config", { ...payConfig, beneficiary: e.target.value }, setPayConfig)} placeholder="Beneficiary name" />
               <input value={payConfig.iban} onChange={e => save("musafir-kiosk-pay-config", { ...payConfig, iban: e.target.value }, setPayConfig)} placeholder="IBAN" />
