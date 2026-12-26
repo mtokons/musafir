@@ -57,7 +57,7 @@ class MainActivity : Activity() {
                 displayZoomControls = false
                 setSupportZoom(false)
                 mediaPlaybackRequiresUserGesture = false
-                cacheMode = if (isOnline()) WebSettings.LOAD_DEFAULT else WebSettings.LOAD_CACHE_ELSE_NETWORK
+                cacheMode = if (isOnline()) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_CACHE_ELSE_NETWORK
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             }
             webChromeClient = WebChromeClient()
@@ -115,10 +115,14 @@ class MainActivity : Activity() {
         setContentView(root)
         enableImmersiveKioskMode()
 
+        if (isOnline()) {
+            webView.clearCache(false)
+        }
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState)
         } else {
-            webView.loadUrl(kioskUrl)
+            val freshUrl = if (isOnline()) "$kioskUrl&t=${System.currentTimeMillis()}" else kioskUrl
+            webView.loadUrl(freshUrl)
         }
     }
 

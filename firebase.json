@@ -12,6 +12,24 @@
                                ],
                     "headers":  [
                                     {
+                                        "source":  "**/*.html",
+                                        "headers":  [
+                                                        {
+                                                            "key":  "Cache-Control",
+                                                            "value":  "no-cache, no-store, must-revalidate"
+                                                        }
+                                                    ]
+                                    },
+                                    {
+                                        "source":  "/",
+                                        "headers":  [
+                                                        {
+                                                            "key":  "Cache-Control",
+                                                            "value":  "no-cache, no-store, must-revalidate"
+                                                        }
+                                                    ]
+                                    },
+                                    {
                                         "source":  "**/*.@(woff2|ttf|jpg|png|svg|js|css)",
                                         "headers":  [
                                                         {
