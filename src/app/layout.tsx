@@ -8,6 +8,7 @@ export const metadata: Metadata = {
   title: "Musafir Cafe, Hamburg | মুসাফির ক্যাফে, হামবুর্গ",
   description:
     "A non-commercial community table for halal, home-cooked Bengali and Asian food in Hamburg.",
+  manifest: "/manifest.json",
 };
 
 export default function RootLayout({
