@@ -858,27 +858,32 @@ export function MusafirKioskTab({
       className="interior-page"
       style={{
         maxWidth: kioskOnly ? "100%" : 1380,
-        minHeight: kioskOnly ? "100vh" : undefined,
+        height: kioskOnly && !isManager ? "100dvh" : undefined,
+        minHeight: kioskOnly ? "100dvh" : undefined,
+        display: kioskOnly && !isManager ? "flex" : undefined,
+        flexDirection: kioskOnly && !isManager ? "column" : undefined,
+        overflow: kioskOnly && !isManager ? "hidden" : undefined,
+        boxSizing: "border-box",
         margin: "0 auto",
-        padding: kioskOnly ? "12px 14px 16px" : "18px 16px 40px",
+        padding: kioskOnly ? "8px 10px" : "16px 16px 28px",
         backgroundColor: kioskOnly ? "#faf8f5" : undefined,
         backgroundImage: WATERMARK_SVG,
         backgroundRepeat: "repeat",
       }}
     >
       {/* Kiosk Header Bar (Musafir Cafe Design System + Shared Auth) */}
-      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12, background: "linear-gradient(135deg, #0f3d21 0%, #14532d 65%, #1d6b3b 100%)", color: "#fff", borderRadius: 20, padding: "12px 18px", marginBottom: kioskOnly && !isManager ? 12 : 16, border: "1px solid rgba(180,138,62,0.45)", boxShadow: "0 12px 30px rgba(20,83,45,0.2)" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+      <div style={{ flexShrink: 0, display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8, background: "linear-gradient(135deg, #0f3d21 0%, #14532d 65%, #1d6b3b 100%)", color: "#fff", borderRadius: 16, padding: kioskOnly ? "7px 14px" : "10px 16px", marginBottom: kioskOnly && !isManager ? 8 : 12, border: "1px solid rgba(180,138,62,0.45)", boxShadow: "0 8px 22px rgba(20,83,45,0.2)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <img
             src="/images/musafir-traveler-logo.png"
             alt="Musafir Cafe Logo"
-            style={{ width: 44, height: 44, objectFit: "contain", borderRadius: 12, background: "rgba(255,255,255,0.12)", padding: 4, border: "1px solid rgba(212,168,79,0.5)" }}
+            style={{ width: kioskOnly ? 32 : 40, height: kioskOnly ? 32 : 40, objectFit: "contain", borderRadius: 10, background: "rgba(255,255,255,0.12)", padding: 3, border: "1px solid rgba(212,168,79,0.5)" }}
           />
           <div>
-            <h1 style={{ margin: 0, fontSize: "1.22rem", color: "#fff", fontFamily: "inherit" }}>
+            <h1 style={{ margin: 0, fontSize: kioskOnly ? "1.02rem" : "1.18rem", color: "#fff", fontFamily: "inherit", lineHeight: 1.15 }}>
               {bn ? "মুসাফির ক্যাফে · কিয়স্ক POS" : "Musafir Cafe · Kiosk POS"}
             </h1>
-            <small style={{ color: "#fde68a", fontFamily: "inherit" }}>
+            <small style={{ color: "#fde68a", fontFamily: "inherit", fontSize: "0.7rem" }}>
               {kioskOnly && !isManager
                 ? (bn ? "সেল্ফ-অর্ডার কিয়স্ক · খাবার বেছে নিয়ে অর্ডার করুন" : "Self-Order Kiosk · Tap any item to order")
                 : `${bn ? "হামবুর্গ কমিউনিটি সেল্ফ-অর্ডার ও ক্লাব কিয়স্ক" : "Hamburg Community Self-Order & Club Kiosk"} · ${cashierName} (${user?.role ?? "guest"})`}
@@ -937,24 +942,26 @@ export function MusafirKioskTab({
         </div>
       )}
 
-      {/* SELF-ORDER TOUCHSCREEN POS (Musafir Cafe Brand Theme) */}
+      {/* SELF-ORDER TOUCHSCREEN POS (100% viewport-locked responsive layout) */}
       {subTab === "pos" && (
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "minmax(285px, 375px) minmax(0, 1fr)",
-            minHeight: 560,
-            borderRadius: 22,
+            gridTemplateColumns: "minmax(230px, 310px) minmax(0, 1fr)",
+            flex: kioskOnly && !isManager ? 1 : undefined,
+            height: kioskOnly && !isManager ? "100%" : "min(620px, calc(100dvh - 150px))",
+            minHeight: kioskOnly && !isManager ? 0 : 380,
+            borderRadius: 18,
             overflow: "hidden",
-            boxShadow: "0 20px 48px rgba(20, 83, 45, 0.14)",
+            boxShadow: "0 14px 36px rgba(20, 83, 45, 0.14)",
             border: "1.5px solid #e2dac9",
             fontFamily: "inherit",
             background: "#faf8f5",
           }}
         >
           {/* LEFT: Warm Cream & Gold Receipt Panel */}
-          <aside style={{ display: "flex", flexDirection: "column", background: "#f5efe2", color: "#1c1917", borderRight: "1.5px solid #dfd5c0" }}>
-            <div style={{ background: "#14532d", color: "#fff", padding: "13px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "2px solid #b48a3e" }}>
+          <aside style={{ display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden", background: "#f5efe2", color: "#1c1917", borderRight: "1.5px solid #dfd5c0" }}>
+            <div style={{ flexShrink: 0, background: "#14532d", color: "#fff", padding: "9px 12px", display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "2px solid #b48a3e" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <img src="/images/musafir-traveler-logo.png" alt="" style={{ width: 26, height: 26, objectFit: "contain", borderRadius: 6 }} />
                 <b style={{ fontSize: "0.94rem" }}>{bn ? "আপনার অর্ডার রিসিট" : "Your Order Receipt"}</b>
@@ -1099,10 +1106,10 @@ export function MusafirKioskTab({
             </div>
           </aside>
 
-          {/* RIGHT: Musafir Heritage Touch Tile Grid + Bottom Action Dock */}
-          <div style={{ display: "flex", flexDirection: "column", backgroundColor: "#faf8f5", backgroundImage: WATERMARK_SVG, backgroundRepeat: "repeat", minWidth: 0 }}>
+          {/* RIGHT: Musafir Heritage Touch Tile Grid + Pinned Bottom Action Dock */}
+          <div style={{ display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden", backgroundColor: "#faf8f5", backgroundImage: WATERMARK_SVG, backgroundRepeat: "repeat", minWidth: 0 }}>
             {/* Top Search & Category Bar */}
-            <div style={{ padding: "12px 16px", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", background: "#fff", borderBottom: "1px solid #e7e0d2" }}>
+            <div style={{ flexShrink: 0, padding: "8px 12px", display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", background: "#fff", borderBottom: "1px solid #e7e0d2" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6, background: "#faf8f5", border: "1px solid #d6cbb5", borderRadius: 999, padding: "6px 14px", flex: "1 1 180px", maxWidth: 320 }}>
                 <Search size={15} color="#78716c" />
                 <input value={search} onChange={e => setSearch(e.target.value)} placeholder={bn ? "খাবার খুঁজুন…" : "Search item..."} style={{ border: "none", outline: "none", width: "100%", fontSize: "0.85rem", background: "transparent" }} />
@@ -1129,8 +1136,8 @@ export function MusafirKioskTab({
               ))}
             </div>
 
-            {/* Fixed Half-Size Mini Product Cards (never stretch on wide tablets) */}
-            <div style={{ flex: 1, padding: 12, display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fill, 86px)", justifyContent: "start", alignContent: "start" }}>
+            {/* Fixed Half-Size Mini Product Cards (scrolls internally so bottom Pay bar is ALWAYS visible) */}
+            <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: 12, display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fill, 86px)", justifyContent: "start", alignContent: "start" }}>
               {filteredProducts.map(p => {
                 const inCart = cart.find(c => c.product.id === p.id);
                 return (
@@ -1179,9 +1186,9 @@ export function MusafirKioskTab({
               })}
             </div>
 
-            {/* Bottom Action Dock (Heritage Emerald + Antique Gold) */}
-            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "stretch", justifyContent: "space-between", background: "#0f3d21", borderTop: "2px solid #b48a3e" }}>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: "10px 14px" }}>
+            {/* Bottom Action Dock (ALWAYS pinned at bottom of screen — zero scroll!) */}
+            <div style={{ flexShrink: 0, display: "flex", flexWrap: "nowrap", alignItems: "stretch", justifyContent: "space-between", background: "#0f3d21", borderTop: "2px solid #b48a3e" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: "8px 12px" }}>
                 <button
                   type="button"
                   disabled={!cart.length}
