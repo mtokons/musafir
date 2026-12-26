@@ -5,19 +5,20 @@ plugins {
 
 android {
     namespace = "com.musafir.kiosk"
-    compileSdk = 35
+    compileSdk = 34
 
     defaultConfig {
         applicationId = "com.musafir.kiosk"
-        minSdk = 24
-        targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        minSdk = 21
+        targetSdk = 34
+        versionCode = 2
+        versionName = "1.0.1"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            isDebuggable = false
         }
     }
 
