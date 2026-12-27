@@ -296,6 +296,8 @@ export function MusafirKioskTab({
   const [receiptEmail, setReceiptEmail] = useState("");
   const [lastOrder, setLastOrder] = useState<KioskOrder | null>(null);
   const [thankYouOrder, setThankYouOrder] = useState<KioskOrder | null>(null);
+  const [closeCountdown, setCloseCountdown] = useState(3);
+  const [logoFlashOut, setLogoFlashOut] = useState(false);
   const [proofRef, setProofRef] = useState("");
   const [weightProduct, setWeightProduct] = useState<KioskProduct | null>(null);
   const [customWeightInput, setCustomWeightInput] = useState("");
@@ -483,6 +485,8 @@ export function MusafirKioskTab({
 
   const resetGalleryForNextOrder = () => {
     setThankYouOrder(null);
+    setLogoFlashOut(false);
+    setCloseCountdown(3);
     setLastOrder(null);
     setCart([]);
     setCatFilter("All");
@@ -497,6 +501,27 @@ export function MusafirKioskTab({
     setPayModalOpen(false);
     setProducts(mergeWithSeedProducts(loadLS("musafir-kiosk-products", SEED_PRODUCTS)));
   };
+
+  // Auto-close Thank You screen after 3s with animated Musafir Cafe logo flash-out
+  useEffect(() => {
+    if (!thankYouOrder) return;
+    setCloseCountdown(3);
+    setLogoFlashOut(false);
+    const tick = window.setInterval(() => {
+      setCloseCountdown(prev => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    const startFlash = window.setTimeout(() => {
+      setLogoFlashOut(true);
+    }, 3000);
+    const finishClose = window.setTimeout(() => {
+      resetGalleryForNextOrder();
+    }, 3850);
+    return () => {
+      window.clearInterval(tick);
+      window.clearTimeout(startFlash);
+      window.clearTimeout(finishClose);
+    };
+  }, [thankYouOrder]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleCheckout = () => {
     setErr("");
@@ -1522,85 +1547,62 @@ export function MusafirKioskTab({
             </div>
           )}
 
-          {/* Thank You Confirmation Modal + Refresh Gallery */}
-          {thankYouOrder && (
+          {/* Compact Thank You & Bill QR Modal (matches Payment QR size, auto-closes in 3s) */}
+          {thankYouOrder && !logoFlashOut && (
             <div className="modal-backdrop doc-modal-backdrop" onClick={e => e.target === e.currentTarget && resetGalleryForNextOrder()}>
-              <div className="doc-modal" style={{ width: "min(460px, 94vw)", display: "grid", gap: 14, textAlign: "center", padding: "26px 22px" }}>
-                <div style={{ display: "grid", justifyItems: "center", gap: 8 }}>
-                  <div style={{ width: 64, height: 64, borderRadius: "50%", background: "#dcfce7", color: "#14532d", display: "grid", placeItems: "center" }}>
-                    <CheckCircle2 size={38} />
+              <div className="doc-modal" style={{ width: "min(340px, 92vw)", display: "grid", gap: 8, textAlign: "center", padding: "14px" }}>
+                <div style={{ display: "grid", justifyItems: "center", gap: 3 }}>
+                  <div style={{ width: 38, height: 38, borderRadius: "50%", background: "#dcfce7", color: "#14532d", display: "grid", placeItems: "center" }}>
+                    <CheckCircle2 size={24} />
                   </div>
-                  <h2 style={{ margin: 0, color: "#14532d", fontSize: "1.45rem" }}>
-                    {bn ? "ধন্যবাদ! আপনার অর্ডার সম্পন্ন হয়েছে" : "Thank You! Order Confirmed"}
+                  <h2 style={{ margin: 0, color: "#14532d", fontSize: "1.1rem" }}>
+                    {bn ? "ধন্যবাদ!" : "Thank You!"}
                   </h2>
-                  <p style={{ margin: 0, color: "#57534e", fontSize: "0.9rem" }}>
-                    {bn
-                      ? "মুসাফির ক্যাফে থেকে অর্ডার করার জন্য আন্তরিক ধন্যবাদ।"
-                      : "Thank you for ordering from Musafir Cafe Hamburg."}
-                  </p>
-                </div>
-
-                <div style={{ background: "#faf8f5", border: "1px solid #e2dac9", borderRadius: 14, padding: "12px 14px", display: "grid", gap: 6, textAlign: "left", fontSize: "0.86rem" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span style={{ color: "#57534e" }}>{bn ? "অর্ডার নম্বর:" : "Order #:"}</span>
-                    <b style={{ color: "#14532d" }}>{thankYouOrder.orderNumber}</b>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span style={{ color: "#57534e" }}>{bn ? "মোট বিল:" : "Total:"}</span>
-                    <b style={{ color: "#14532d", fontSize: "1.05rem" }}>{formatEuroFromCents(thankYouOrder.totalCents)}</b>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span style={{ color: "#57534e" }}>{bn ? "পেমেন্ট পদ্ধতি:" : "Payment:"}</span>
-                    <b>{thankYouOrder.paymentMethod}</b>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span style={{ color: "#57534e" }}>{bn ? "স্ট্যাটাস:" : "Status:"}</span>
-                    <b style={{ color: thankYouOrder.paymentStatus === "PAID" ? "#166534" : "#b45309" }}>
-                      {thankYouOrder.paymentStatus === "AWAITING_VERIFICATION"
-                        ? (bn ? "যাচাইয়ের অপেক্ষায়" : "Awaiting Verification")
-                        : thankYouOrder.paymentStatus}
-                    </b>
-                  </div>
-                </div>
-
-                <div style={{ display: "grid", justifyItems: "center", gap: 4 }}>
-                  <img
-                    src={qrUrl(buildOrderBillQrText(thankYouOrder))}
-                    alt="Scan for digital bill"
-                    style={{ width: 150, height: 150, borderRadius: 10, background: "#fff", padding: 6, border: "1px solid #86efac" }}
-                  />
-                  <small style={{ color: "#166534", fontWeight: 600 }}>
-                    {bn ? "ডিজিটাল বিল দেখতে QR স্ক্যান করুন" : "Scan QR code to save your digital bill"}
+                  <small style={{ color: "#57534e", fontWeight: 600 }}>
+                    {thankYouOrder.orderNumber} · <b style={{ color: "#14532d" }}>{formatEuroFromCents(thankYouOrder.totalCents)}</b>
                   </small>
                 </div>
 
-                <div style={{ display: "flex", gap: 8 }}>
+                <div style={{ display: "grid", justifyItems: "center", gap: 4, background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 10, padding: "8px" }}>
+                  <img
+                    src={qrUrl(buildOrderBillQrText(thankYouOrder))}
+                    alt="Scan for digital bill"
+                    style={{ width: 118, height: 118, borderRadius: 8, background: "#fff", padding: 4, border: "1px solid #cbd5e1" }}
+                  />
+                  <small style={{ color: "#166534", fontSize: "0.7rem", fontWeight: 700 }}>
+                    {bn ? "ডিজিটাল বিলের জন্য QR স্ক্যান করুন" : "Scan QR for digital bill"}
+                  </small>
+                </div>
+
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                   <button
                     type="button"
                     className="button admin-secondary"
                     onClick={() => printKioskReceipt({ ...thankYouOrder, outstandingAfterCents: members.find(m => m.id === thankYouOrder.memberId)?.outstandingCents })}
-                    style={{ flex: 1, padding: "10px", fontSize: "0.84rem" }}
+                    style={{ flex: 1, padding: "6px 8px", fontSize: "0.74rem" }}
                   >
-                    <Printer size={14} /> {bn ? "প্রিন্ট" : "Print Bill"}
+                    <Printer size={12} /> {bn ? "প্রিন্ট" : "Print"}
                   </button>
                   <button
                     type="button"
-                    className="button admin-secondary"
-                    onClick={() => sendOrderEmail(thankYouOrder)}
-                    style={{ flex: 1, padding: "10px", fontSize: "0.84rem" }}
+                    onClick={resetGalleryForNextOrder}
+                    className="button button-dark"
+                    style={{ flex: 1.4, padding: "6px 8px", fontSize: "0.74rem", fontWeight: 800, background: "#14532d" }}
                   >
-                    <Mail size={14} /> {bn ? "ইমেইল" : "Email Bill"}
+                    <RefreshCw size={12} /> {bn ? `বন্ধ হচ্ছে (${closeCountdown}s)` : `Closing (${closeCountdown}s)`}
                   </button>
                 </div>
+              </div>
+            </div>
+          )}
 
-                <button
-                  type="button"
-                  onClick={resetGalleryForNextOrder}
-                  className="button button-dark"
-                  style={{ width: "100%", padding: "14px", fontSize: "1rem", fontWeight: 800, background: "#14532d", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}
-                >
-                  <RefreshCw size={17} /> {bn ? "নতুন অর্ডার / গ্যালারি রিফ্রেশ করুন" : "New Order / Refresh Gallery"}
-                </button>
+          {/* Animated Musafir Cafe Logo Flash-Out Overlay */}
+          {logoFlashOut && (
+            <div className="kiosk-logo-flash-backdrop" aria-hidden="true">
+              <div className="kiosk-logo-flash-ring" />
+              <div className="kiosk-logo-flash-content">
+                <img src="/images/musafir-traveler-logo.png" alt="Musafir Cafe" className="kiosk-logo-flash-img" />
+                <span className="kiosk-logo-flash-text">Musafir Cafe</span>
               </div>
             </div>
           )}
