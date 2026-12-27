@@ -104,7 +104,7 @@ function resolveKioskImage(p: Pick<KioskProduct, "image" | "name" | "sku" | "cat
   if (/chola|ছোলা/.test(text)) return "/images/kiosk-chola-bhuna.jpg";
   if (/biryani|বিরিয়ানি/.test(text)) return "/images/chicken-biryani.jpg";
   if (/singara|সিঙ্গারা/.test(text)) return "/images/menu/singara.jpg";
-  if (/samosa|সামোসা/.test(text)) return "/images/vegetable-samosa.jpg";
+  if (/samucha|samosa|সামোসা|সমুচা/.test(text)) return "/images/vegetable-samosa.jpg";
   if (/chai|tea|চা/.test(text)) return "/images/kiosk-masala-chai.jpg";
   if (/water|পানি/.test(text)) return "/images/kiosk-water.jpg";
   if (/patties|প্যাটিস/.test(text)) return "/images/menu/patties.jpg";
@@ -207,6 +207,7 @@ interface KioskAudit {
 
 const SEED_PRODUCTS: KioskProduct[] = [
   { id: "kp-chola", sku: "MK-CHOLA-50G", name: "Chola Bhuna", category: "Snacks", image: "/images/kiosk-chola-bhuna.jpg", isWeightBased: true, pricingStepQty: 50, purchaseCostCents: 45, sellingPriceCents: 100, taxRateBps: 700, stockQty: 5000, lowStockThreshold: 500, active: true },
+  { id: "kp-samucha", sku: "MK-SAMUCHA", name: "Samucha", category: "Snacks", image: "/images/vegetable-samosa.jpg", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 60, sellingPriceCents: 150, taxRateBps: 700, stockQty: 60, lowStockThreshold: 12, active: true },
   { id: "kp-biryani", sku: "MK-BIRYANI", name: "Chicken Biryani Box", category: "Hot Food", image: "/images/chicken-biryani.jpg", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 450, sellingPriceCents: 850, taxRateBps: 700, stockQty: 30, lowStockThreshold: 8, active: true },
   { id: "kp-singara", sku: "MK-SINGARA", name: "Crispy Singara", category: "Snacks", image: "/images/menu/singara.jpg", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 40, sellingPriceCents: 100, taxRateBps: 700, stockQty: 60, lowStockThreshold: 12, active: true },
   { id: "kp-chai", sku: "MK-CHAI", name: "Masala Chai", category: "Drinks", image: "/images/kiosk-masala-chai.jpg", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 50, sellingPriceCents: 200, taxRateBps: 1900, stockQty: 80, lowStockThreshold: 15, active: true },
@@ -217,7 +218,13 @@ const SEED_EVENTS: KioskEvent[] = [
   { id: "kev-1", name: "Hamburg Community Popup", location: "Altona, Hamburg", status: "ACTIVE" },
 ];
 
-const WEIGHT_PRESETS = [50, 100, 250, 500, 1000];
+const WEIGHT_PRESETS = [50, 100, 150, 200, 250, 500, 1000];
+
+const mergeWithSeedProducts = (saved: KioskProduct[]): KioskProduct[] => {
+  const existingIds = new Set(saved.map(p => p.id));
+  const missing = SEED_PRODUCTS.filter(sp => !existingIds.has(sp.id));
+  return missing.length > 0 ? [...saved, ...missing] : saved;
+};
 
 const loadLS = <T,>(key: string, fallback: T): T => {
   if (typeof window === "undefined") return fallback;
@@ -316,7 +323,7 @@ export function MusafirKioskTab({
 
   // Hydrate persisted kiosk state
   useEffect(() => {
-    setProducts(loadLS("musafir-kiosk-products", SEED_PRODUCTS));
+    setProducts(mergeWithSeedProducts(loadLS("musafir-kiosk-products", SEED_PRODUCTS)));
     setEvents(loadLS("musafir-kiosk-events", SEED_EVENTS));
     setMembers(loadLS("musafir-kiosk-members", []));
     setLedger(loadLS("musafir-kiosk-ledger", []));
@@ -472,7 +479,7 @@ export function MusafirKioskTab({
     setProofRef("");
     setErr("");
     setPayModalOpen(false);
-    setProducts(loadLS("musafir-kiosk-products", SEED_PRODUCTS));
+    setProducts(mergeWithSeedProducts(loadLS("musafir-kiosk-products", SEED_PRODUCTS)));
   };
 
   const handleCheckout = () => {
@@ -1336,112 +1343,87 @@ export function MusafirKioskTab({
             );
           })()}
 
-          {/* Direct Self-Order Payment Modal */}
+          {/* Direct Self-Order Payment Modal (Compact QR-Only, Zero Scroll) */}
           {payModalOpen && (
             <div className="modal-backdrop doc-modal-backdrop" onClick={e => e.target === e.currentTarget && setPayModalOpen(false)}>
-              <div className="doc-modal" style={{ width: "min(480px, 94vw)", display: "grid", gap: 12 }}>
-                <div className="doc-toolbar">
-                  <h2 style={{ margin: 0, color: "#14532d", fontSize: "1.1rem" }}>
-                    {bn ? "পেমেন্ট পদ্ধতি বেছে নিন" : "Choose Payment Method"} · {formatEuroFromCents(totalCents)}
+              <div className="doc-modal" style={{ width: "min(390px, 94vw)", padding: "14px", display: "grid", gap: 8 }}>
+                {/* Header bar with compact Paid (✓) & Cancel (×) icon buttons */}
+                <div className="doc-toolbar" style={{ paddingBottom: 8, gap: 6, flexWrap: "nowrap" }}>
+                  <h2 style={{ margin: 0, color: "#14532d", fontSize: "0.98rem", whiteSpace: "nowrap" }}>
+                    {bn ? "পেমেন্ট" : "Pay"} · {formatEuroFromCents(totalCents)}
                   </h2>
-                  <button type="button" className="icon-button" onClick={() => setPayModalOpen(false)} aria-label="Close">×</button>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <button
+                      type="button"
+                      onClick={handleCheckout}
+                      title={bn ? "পেইড / অর্ডার নিশ্চিত করুন" : "Mark Paid & Complete Order"}
+                      style={{ display: "inline-flex", alignItems: "center", gap: 4, border: "none", borderRadius: 999, padding: "5px 11px", background: "#14532d", color: "#fff", fontSize: "0.74rem", fontWeight: 800, cursor: "pointer" }}
+                    >
+                      <CheckCircle2 size={14} /> {bn ? "পেইড" : "Paid"}
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      onClick={() => setPayModalOpen(false)}
+                      aria-label="Cancel"
+                      title={bn ? "বাতিল" : "Cancel"}
+                      style={{ width: 28, height: 28, fontSize: "1.1rem" }}
+                    >
+                      ×
+                    </button>
+                  </div>
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
                   {([
                     { id: "REVOLUT" as const, label: bn ? "ব্যাংক" : "Bank", icon: Building2, visible: true },
                     { id: "PAYPAL_FF" as const, label: "PayPal", icon: Send, visible: true },
-                    { id: "MEMBER_CODE" as const, label: bn ? "মেম্বার কোড" : "Member Code", icon: KeyRound, visible: true },
+                    { id: "MEMBER_CODE" as const, label: bn ? "মেম্বার" : "Member", icon: KeyRound, visible: true },
                     { id: "CASH" as const, label: "Cash", icon: Banknote, visible: payConfig.allowCash },
                     { id: "CARD" as const, label: "Card", icon: CreditCard, visible: payConfig.allowCard },
-                    { id: "PAY_LATER" as const, label: "Pay Later", icon: UserCheck, visible: payConfig.allowPayLater },
+                    { id: "PAY_LATER" as const, label: "Later", icon: UserCheck, visible: payConfig.allowPayLater },
                   ]).filter(opt => opt.visible).map(({ id, label, icon: Icon }) => (
                     <button
                       key={id}
                       type="button"
                       disabled={id === "PAY_LATER" && !online}
                       onClick={() => setPaymentMethod(id)}
-                      style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "12px 8px", borderRadius: 10, border: paymentMethod === id ? "2px solid #14532d" : "1px solid #d6d3d1", background: paymentMethod === id ? "#f0fdf4" : "#fff", color: "#14532d", fontSize: "0.82rem", fontWeight: 700, cursor: "pointer" }}
+                      style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 4, padding: "8px 6px", borderRadius: 9, border: paymentMethod === id ? "2px solid #14532d" : "1px solid #d6d3d1", background: paymentMethod === id ? "#f0fdf4" : "#fff", color: "#14532d", fontSize: "0.76rem", fontWeight: 700, cursor: "pointer" }}
                     >
-                      <Icon size={16} /> {label}
+                      <Icon size={14} /> {label}
                     </button>
                   ))}
                 </div>
 
                 {paymentMethod === "REVOLUT" && (
-                  <div style={{ background: "#f0f9ff", border: "1px solid #bae6fd", borderRadius: 12, padding: 12, fontSize: "0.78rem", color: "#0c4a6e", display: "grid", gap: 8, textAlign: "center" }}>
-                    <b>{bn ? "ব্যাংক ট্রান্সফার (Revolut SEPA GiroCode QR):" : "Bank Transfer (Revolut SEPA GiroCode QR):"}</b>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "center" }}>
-                      {sepaQrData && (
-                        <div>
-                          <img src={qrUrl(sepaQrData)} alt="SEPA GiroCode QR" style={{ width: 165, height: 165, borderRadius: 8, background: "#fff", padding: 5, border: "1px solid #cbd5e1", margin: "0 auto" }} />
-                          <small style={{ display: "block", marginTop: 4, fontWeight: 700 }}>
-                            {bn ? "ব্যাংক অ্যাপে স্ক্যান করুন (€" : "Scan with Bank App (€"}{amountEuroStr})
-                          </small>
-                        </div>
-                      )}
-                      {revolutLink && (
-                        <div>
-                          <img src={qrUrl(revolutLink)} alt="Revolut QR" style={{ width: 145, height: 145, borderRadius: 8, background: "#fff", padding: 4, border: "1px solid #cbd5e1", margin: "0 auto" }} />
-                          <a href={revolutLink} target="_blank" rel="noreferrer" className="button button-dark" style={{ marginTop: 6, fontSize: "0.75rem", padding: "6px 10px" }}>
-                            Open Revolut (€{amountEuroStr})
-                          </a>
-                        </div>
-                      )}
-                    </div>
-                    <div style={{ textAlign: "left", background: "#fff", border: "1px solid #e2e8f0", borderRadius: 8, padding: "8px 10px", fontSize: "0.74rem", display: "grid", gap: 3 }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, background: "#f0fdf4", padding: "3px 6px", borderRadius: 5 }}>
-                        <span><b>Reference (Bill #):</b> {currentBillRef}</span>
-                        <button type="button" onClick={() => { void navigator.clipboard.writeText(currentBillRef); notify("Reference copied"); }} style={{ fontSize: "0.68rem", padding: "2px 6px", borderRadius: 4, border: "1px solid #86efac", background: "#fff", cursor: "pointer" }}>Copy</button>
-                      </div>
-                      <div><b>Beneficiary:</b> {payConfig.beneficiary}</div>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                        <span><b>IBAN:</b> {payConfig.iban}</span>
-                        <button type="button" onClick={() => { void navigator.clipboard.writeText(payConfig.iban); notify("IBAN copied"); }} style={{ fontSize: "0.68rem", padding: "2px 6px", borderRadius: 4, border: "1px solid #cbd5e1", background: "#f8fafc", cursor: "pointer" }}>Copy</button>
-                      </div>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                        <span><b>BIC / SWIFT:</b> {payConfig.bic}</span>
-                        <button type="button" onClick={() => { void navigator.clipboard.writeText(payConfig.bic); notify("BIC copied"); }} style={{ fontSize: "0.68rem", padding: "2px 6px", borderRadius: 4, border: "1px solid #cbd5e1", background: "#f8fafc", cursor: "pointer" }}>Copy</button>
-                      </div>
-                      <div><b>Correspondent BIC:</b> {payConfig.correspondentBic}</div>
-                      <div style={{ color: "#475569" }}><b>Bank:</b> {payConfig.bankAddress}</div>
+                  <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 10, padding: "10px", display: "grid", justifyItems: "center", gap: 6, textAlign: "center" }}>
+                    {sepaQrData && (
+                      <img src={qrUrl(sepaQrData)} alt="Bank QR" style={{ width: 128, height: 128, borderRadius: 8, background: "#fff", padding: 4, border: "1px solid #cbd5e1" }} />
+                    )}
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "#fff", border: "1px solid #86efac", borderRadius: 999, padding: "3px 10px", fontSize: "0.74rem" }}>
+                      <span><b>Ref Bill:</b> {currentBillRef}</span>
+                      <button type="button" onClick={() => { void navigator.clipboard.writeText(currentBillRef); notify("Reference copied"); }} style={{ fontSize: "0.66rem", padding: "1px 6px", borderRadius: 999, border: "1px solid #86efac", background: "#f0fdf4", cursor: "pointer", fontWeight: 700 }}>Copy</button>
                     </div>
                   </div>
                 )}
 
                 {paymentMethod === "PAYPAL_FF" && (
-                  <div style={{ background: "#f0f9ff", border: "1px solid #bae6fd", borderRadius: 12, padding: 12, fontSize: "0.78rem", color: "#0c4a6e", display: "grid", gap: 8, textAlign: "center" }}>
-                    <b>{bn ? "PayPal Friends & Family (QR স্ক্যান করুন):" : "PayPal Friends & Family (Scan QR):"}</b>
+                  <div style={{ background: "#f0f9ff", border: "1px solid #bae6fd", borderRadius: 10, padding: "10px", display: "grid", justifyItems: "center", gap: 6, textAlign: "center" }}>
                     <img
                       src="/images/paypal-qr.jpg"
                       alt="PayPal QR Code"
-                      style={{ width: 175, height: 175, objectFit: "contain", borderRadius: 10, background: "#fff", padding: 4, border: "1px solid #cbd5e1", margin: "0 auto" }}
+                      style={{ width: 128, height: 128, objectFit: "contain", borderRadius: 8, background: "#fff", padding: 4, border: "1px solid #cbd5e1" }}
                     />
-                    <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 8, background: "#fff", border: "1px solid #e2e8f0", borderRadius: 8, padding: "6px 10px" }}>
-                      <b>{payConfig.paypalEmail}</b>
-                      <button type="button" onClick={() => { void navigator.clipboard.writeText(payConfig.paypalEmail); notify("PayPal email copied"); }} style={{ fontSize: "0.7rem", padding: "2px 7px", borderRadius: 4, border: "1px solid #cbd5e1", background: "#f8fafc", cursor: "pointer" }}>Copy</button>
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "#fff", border: "1px solid #93c5fd", borderRadius: 999, padding: "3px 10px", fontSize: "0.74rem" }}>
+                      <span><b>Ref Bill:</b> {currentBillRef}</span>
+                      <button type="button" onClick={() => { void navigator.clipboard.writeText(currentBillRef); notify("Reference copied"); }} style={{ fontSize: "0.66rem", padding: "1px 6px", borderRadius: 999, border: "1px solid #93c5fd", background: "#eff6ff", cursor: "pointer", fontWeight: 700 }}>Copy</button>
                     </div>
-                    <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 8, background: "#f0fdf4", border: "1px solid #86efac", borderRadius: 8, padding: "5px 10px", fontSize: "0.76rem" }}>
-                      <span><b>Reference (Bill #):</b> {currentBillRef}</span>
-                      <button type="button" onClick={() => { void navigator.clipboard.writeText(currentBillRef); notify("Reference copied"); }} style={{ fontSize: "0.7rem", padding: "2px 7px", borderRadius: 4, border: "1px solid #86efac", background: "#fff", cursor: "pointer" }}>Copy</button>
-                    </div>
-                    <small>{bn ? `পরিমাণ: €${amountEuroStr} (Friends & Family নির্বাচন করুন)` : `Amount: €${amountEuroStr} (Select Friends & Family)`}</small>
-                    {paypalLink && (
-                      <a href={paypalLink} target="_blank" rel="noreferrer" className="button button-dark" style={{ fontSize: "0.76rem", padding: "7px 12px" }}>
-                        Open PayPal (€{amountEuroStr})
-                      </a>
-                    )}
                   </div>
                 )}
 
                 {paymentMethod === "MEMBER_CODE" && (
-                  <div style={{ background: "#fefce8", border: "2px solid #eab308", borderRadius: 12, padding: 12, display: "grid", gap: 8 }}>
-                    <b style={{ color: "#854d0e", fontSize: "0.84rem" }}>
-                      ⭐ {bn
-                        ? "অ্যাডমিন অনুমোদিত ক্লাব সদস্য: আপনার ৬ সংখ্যার PIN দিয়ে যাচাই করে পেমেন্ট নিশ্চিত করুন! (ডিপোজিট না থাকলে সর্বোচ্চ €50.00 বাকি)"
-                        : "Club Members: Verify your 6-digit Member Code PIN before confirming payment! (Max €50.00 due without deposit)"}
-                    </b>
-                    <div style={{ display: "flex", gap: 8 }}>
+                  <div style={{ background: "#fefce8", border: "1.5px solid #eab308", borderRadius: 10, padding: 8, display: "grid", gap: 6 }}>
+                    <div style={{ display: "flex", gap: 6 }}>
                       <input
                         type="password"
                         inputMode="numeric"
@@ -1453,83 +1435,51 @@ export function MusafirKioskTab({
                           setVerifyMsg("");
                         }}
                         placeholder={bn ? "৬ সংখ্যার PIN" : "6-digit PIN"}
-                        style={{ flex: 1, padding: "10px 12px", borderRadius: 10, border: "2px solid #eab308", fontSize: "1.1rem", letterSpacing: "0.25em", textAlign: "center", fontWeight: 700, background: "#fff" }}
+                        style={{ flex: 1, padding: "8px 10px", borderRadius: 8, border: "1.5px solid #eab308", fontSize: "1rem", letterSpacing: "0.2em", textAlign: "center", fontWeight: 700, background: "#fff" }}
                       />
                       <button
                         type="button"
                         onClick={verifyMemberCode}
                         className="button button-dark"
-                        style={{ whiteSpace: "nowrap", padding: "10px 14px" }}
+                        style={{ whiteSpace: "nowrap", padding: "8px 12px", fontSize: "0.78rem" }}
                       >
-                        {bn ? "যাচাই করুন" : "Verify Code"}
+                        {bn ? "যাচাই" : "Verify"}
                       </button>
                     </div>
                     {verifiedMember && (
-                      <div style={{ background: "#f0fdf4", border: "1.5px solid #16a34a", borderRadius: 10, padding: "8px 10px", fontSize: "0.78rem", color: "#14532d", display: "grid", gap: 2 }}>
-                        <b>{verifyMsg}</b>
-                        <div><b>{verifiedMember.memberCode}</b> — {verifiedMember.fullName}</div>
-                        <div>
-                          {bn ? "বর্তমান বাকি:" : "Current Due:"} <b>{formatEuroFromCents(verifiedMember.outstandingCents)}</b> ·{" "}
-                          {bn ? "সীমা:" : "Limit:"} <b>{formatEuroFromCents(Math.max(5000, verifiedMember.depositCents ?? 0, verifiedMember.creditLimitCents))}</b>
-                        </div>
-                        <div>
-                          {bn ? "এই অর্ডারের পর বাকি:" : "Balance After Order:"}{" "}
-                          <b style={{ color: "#b45309" }}>{formatEuroFromCents(verifiedMember.outstandingCents + totalCents)}</b>
-                        </div>
+                      <div style={{ background: "#f0fdf4", border: "1px solid #16a34a", borderRadius: 8, padding: "6px 8px", fontSize: "0.74rem", color: "#14532d", display: "grid", gap: 2 }}>
+                        <b>{verifyMsg} {verifiedMember.memberCode} — {verifiedMember.fullName}</b>
+                        <span>
+                          {bn ? "বাকি:" : "Due:"} <b>{formatEuroFromCents(verifiedMember.outstandingCents + totalCents)}</b> / {formatEuroFromCents(Math.max(5000, verifiedMember.depositCents ?? 0, verifiedMember.creditLimitCents))}
+                        </span>
                       </div>
                     )}
                   </div>
                 )}
 
                 {paymentMethod === "PAY_LATER" && (
-                  <select value={memberId} onChange={e => setMemberId(e.target.value)} style={{ padding: "10px", borderRadius: 10, border: "1px solid #d6d3d1", fontSize: "0.85rem" }}>
+                  <select value={memberId} onChange={e => setMemberId(e.target.value)} style={{ padding: "8px", borderRadius: 8, border: "1px solid #d6d3d1", fontSize: "0.82rem" }}>
                     <option value="">Select Club Member...</option>
                     {members.map(m => (
-                      <option key={m.id} value={m.id}>{m.memberCode} — {m.fullName} (Avail {formatEuroFromCents(Math.max(0, m.creditLimitCents - m.outstandingCents))})</option>
+                      <option key={m.id} value={m.id}>{m.memberCode} — {m.fullName}</option>
                     ))}
                   </select>
                 )}
 
                 {(paymentMethod === "REVOLUT" || paymentMethod === "PAYPAL_FF") && (
-                  <div style={{ background: "#faf8f5", border: "1px solid #d6cbb5", borderRadius: 12, padding: 10, display: "grid", gap: 6 }}>
-                    <b style={{ fontSize: "0.8rem", color: "#14532d" }}>
-                      {bn ? "ট্রানজেকশন / রেফারেন্স নম্বর:" : "Transaction / Reference Number:"}
-                    </b>
-                    <input
-                      value={proofRef}
-                      onChange={e => setProofRef(e.target.value)}
-                      placeholder={bn ? "রেফারেন্স বা ট্রানজেকশন নম্বর লিখুন (ঐচ্ছিক)" : "Enter reference / transaction number (optional)"}
-                      style={{ padding: "10px 12px", borderRadius: 8, border: "1px solid #d6d3d1", fontSize: "0.85rem", background: "#fff" }}
-                    />
-                  </div>
+                  <input
+                    value={proofRef}
+                    onChange={e => setProofRef(e.target.value)}
+                    placeholder={bn ? "রেফারেন্স নম্বর (ঐচ্ছিক)" : "Reference # (optional)"}
+                    style={{ padding: "7px 10px", borderRadius: 8, border: "1px solid #d6d3d1", fontSize: "0.8rem", background: "#fff" }}
+                  />
                 )}
 
-                <input value={notes} onChange={e => setNotes(e.target.value)} placeholder={bn ? "নোট (ঐচ্ছিক)" : "Order note (optional)"} style={{ padding: "8px 10px", borderRadius: 10, border: "1px solid #d6d3d1", fontSize: "0.82rem" }} />
-                {paymentMethod === "MEMBER_CODE" && !verifiedMember && (
-                  <p style={{ margin: 0, fontSize: "0.8rem", color: "#92400e", background: "#fefce8", border: "1px solid #fde047", borderRadius: 8, padding: "6px 10px", fontWeight: 700, textAlign: "center" }}>
-                    {bn ? "↑ অর্ডার নিশ্চিত করতে আগে 'যাচাই করুন' বাটনে ক্লিক করুন" : "↑ Please click 'Verify Code' above before confirming"}
-                  </p>
-                )}
                 {err && (
-                  <p style={{ margin: 0, fontSize: "0.82rem", color: "#b91c1c", background: "#fef2f2", border: "1.5px solid #fca5a5", borderRadius: 10, padding: "8px 12px", fontWeight: 700, textAlign: "center" }}>
+                  <p style={{ margin: 0, fontSize: "0.76rem", color: "#b91c1c", background: "#fef2f2", border: "1px solid #fca5a5", borderRadius: 8, padding: "6px 8px", fontWeight: 700, textAlign: "center" }}>
                     {err}
                   </p>
                 )}
-                <button
-                  type="button"
-                  onClick={handleCheckout}
-                  className="button button-dark"
-                  style={{
-                    width: "100%",
-                    padding: "13px",
-                    fontSize: "0.96rem",
-                    fontWeight: 800,
-                    background: paymentMethod === "MEMBER_CODE" && !verifiedMember ? "#64748b" : "#14532d",
-                    cursor: "pointer",
-                  }}
-                >
-                  ✓ {bn ? "অর্ডার নিশ্চিত করুন" : "Confirm & Complete Order"} ({formatEuroFromCents(totalCents)})
-                </button>
               </div>
             </div>
           )}
