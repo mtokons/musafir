@@ -1908,6 +1908,34 @@ export function MusafirKioskTab({
           ]),
         );
 
+        const productMap = new Map<string, { name: string; unit: string; totalQty: number; orderCount: number; revenueCents: number; vendors: Set<string> }>();
+        orders.forEach(o => {
+          const seenInOrder = new Set<string>();
+          o.items.forEach(item => {
+            const pMatch = products.find(p => p.id === item.productId);
+            const vName = item.vendor || pMatch?.vendor || "Unassigned";
+            const unit = item.qtyLabel.endsWith("g") ? "g" : "pcs";
+            const prodKey = item.batchLabel ? `${item.name} (${item.batchLabel})` : item.name;
+            const entry = productMap.get(prodKey) ?? { name: prodKey, unit, totalQty: 0, orderCount: 0, revenueCents: 0, vendors: new Set<string>() };
+            entry.totalQty += item.quantity;
+            entry.revenueCents += item.lineTotalCents;
+            entry.vendors.add(vName);
+            if (!seenInOrder.has(prodKey)) {
+              entry.orderCount += 1;
+              seenInOrder.add(prodKey);
+            }
+            productMap.set(prodKey, entry);
+          });
+        });
+        const productRows = Array.from(productMap.values()).sort((a, b) => b.revenueCents - a.revenueCents);
+        const productCsvRows = productRows.map(p => [
+          p.name,
+          `${p.totalQty} ${p.unit}`,
+          String(p.orderCount),
+          Array.from(p.vendors).join(" | "),
+          (p.revenueCents / 100).toFixed(2),
+        ]);
+
         return (
           <section className="data-card" style={{ display: "grid", gap: 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
@@ -1915,6 +1943,9 @@ export function MusafirKioskTab({
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button type="button" className="button admin-secondary" onClick={() => printKioskPaymentPoster(payConfig)}>
                   <Printer size={14} /> {bn ? "ব্যাংক ও PayPal QR PDF" : "Print Bank & PayPal QR PDF"}
+                </button>
+                <button type="button" className="button admin-secondary" onClick={() => downloadKioskCsv("musafir-kiosk-products.csv", ["Product", "Total Qty", "Orders", "Vendors", "Revenue EUR"], productCsvRows)}>
+                  <Download size={14} /> {bn ? "পণ্য CSV" : "Export Product CSV"}
                 </button>
                 <button type="button" className="button admin-secondary" onClick={() => downloadKioskCsv("musafir-kiosk-vendors.csv", ["Vendor", "Product", "Total Qty", "Total EUR"], vendorCsvRows)}>
                   <Download size={14} /> {bn ? "ভেন্ডর CSV" : "Export Vendor CSV"}
@@ -1929,6 +1960,39 @@ export function MusafirKioskTab({
               <div><small>Expenses</small><b style={{ display: "block", fontSize: "1.2rem" }}>{formatEuroFromCents(expenseTotal)}</b></div>
               <div><small>Net Margin</small><b style={{ display: "block", fontSize: "1.2rem" }}>{formatEuroFromCents(activeTotalSales - expenseTotal)}</b></div>
               <div><small>Outstanding Credit</small><b style={{ display: "block", fontSize: "1.2rem" }}>{formatEuroFromCents(outstandingTotal)}</b></div>
+            </div>
+            <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 12, padding: 12, display: "grid", gap: 8 }}>
+              <h3 style={{ margin: 0, fontSize: "0.95rem", color: "#14532d" }}>
+                {bn ? "পণ্য ভিত্তিক বিক্রয় রিপোর্ট" : "Product-Wise Sales Report"}
+              </h3>
+              {productRows.length === 0 ? (
+                <small style={{ color: "#57534e" }}>{bn ? "এখনো কোনো বিক্রি হয়নি।" : "No product sales recorded yet."}</small>
+              ) : (
+                <div style={{ overflowX: "auto" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.84rem" }}>
+                    <thead>
+                      <tr style={{ borderBottom: "1.5px solid #86efac", textAlign: "left", color: "#14532d" }}>
+                        <th style={{ padding: "6px 4px" }}>{bn ? "পণ্য" : "Product"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "মোট পরিমাণ" : "Total Qty"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "অর্ডার" : "Orders"}</th>
+                        <th style={{ padding: "6px 4px" }}>{bn ? "ভেন্ডর" : "Vendor(s)"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "বিক্রয় (€)" : "Revenue"}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {productRows.map(p => (
+                        <tr key={p.name} style={{ borderBottom: "1px solid #dcfce7" }}>
+                          <td style={{ padding: "7px 4px", fontWeight: 700 }}>{p.name}</td>
+                          <td style={{ padding: "7px 4px", textAlign: "right" }}>{p.totalQty} {p.unit}</td>
+                          <td style={{ padding: "7px 4px", textAlign: "right" }}>{p.orderCount}</td>
+                          <td style={{ padding: "7px 4px", color: "#57534e" }}>{Array.from(p.vendors).join(", ")}</td>
+                          <td style={{ padding: "7px 4px", textAlign: "right", fontWeight: 800, color: "#14532d" }}>{formatEuroFromCents(p.revenueCents)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
             <div style={{ background: "#faf8f5", border: "1px solid #e7e0d2", borderRadius: 12, padding: 12, display: "grid", gap: 8 }}>
               <h3 style={{ margin: 0, fontSize: "0.95rem", color: "#14532d" }}>
