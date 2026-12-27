@@ -208,12 +208,15 @@ interface KioskAudit {
 }
 
 const SEED_PRODUCTS: KioskProduct[] = [
-  { id: "kp-chola", sku: "MK-CHOLA-50G", name: "Chola Bhuna", category: "Snacks", image: "/images/kiosk-chola-bhuna.jpg", isWeightBased: true, pricingStepQty: 50, purchaseCostCents: 45, sellingPriceCents: 100, taxRateBps: 700, stockQty: 5000, lowStockThreshold: 500, active: true },
-  { id: "kp-samucha", sku: "MK-SAMUCHA", name: "Samucha", category: "Snacks", image: "/images/vegetable-samosa.jpg", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 60, sellingPriceCents: 150, taxRateBps: 700, stockQty: 60, lowStockThreshold: 12, active: true },
-  { id: "kp-biryani", sku: "MK-BIRYANI", name: "Chicken Biryani Box", category: "Hot Food", image: "/images/chicken-biryani.jpg", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 450, sellingPriceCents: 850, taxRateBps: 700, stockQty: 30, lowStockThreshold: 8, active: true },
-  { id: "kp-singara", sku: "MK-SINGARA", name: "Crispy Singara", category: "Snacks", image: "/images/menu/singara.jpg", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 40, sellingPriceCents: 100, taxRateBps: 700, stockQty: 60, lowStockThreshold: 12, active: true },
-  { id: "kp-chai", sku: "MK-CHAI", name: "Masala Chai", category: "Drinks", image: "/images/kiosk-masala-chai.jpg", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 50, sellingPriceCents: 200, taxRateBps: 1900, stockQty: 80, lowStockThreshold: 15, active: true },
-  { id: "kp-water", sku: "MK-WATER", name: "Still Water 0.5L", category: "Drinks", image: "/images/kiosk-water.jpg", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 25, sellingPriceCents: 100, taxRateBps: 1900, stockQty: 6, lowStockThreshold: 10, active: true },
+  { id: "kp-chola", sku: "MK-CHOLA-50G", name: "Chola Bhuna", category: "Snacks", image: "/images/kiosk-chola-bhuna.jpg", vendor: "RDX", isWeightBased: true, pricingStepQty: 50, purchaseCostCents: 45, sellingPriceCents: 100, taxRateBps: 700, stockQty: 5000, lowStockThreshold: 500, active: true },
+  { id: "kp-samucha", sku: "MK-SAMUCHA", name: "Samucha", category: "Snacks", image: "/images/vegetable-samosa.jpg", vendor: "RDX", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 60, sellingPriceCents: 150, taxRateBps: 700, stockQty: 60, lowStockThreshold: 12, active: true },
+  { id: "kp-biryani", sku: "MK-BIRYANI", name: "Chicken Biryani Box", category: "Hot Food", image: "/images/chicken-biryani.jpg", vendor: "RDX", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 450, sellingPriceCents: 850, taxRateBps: 700, stockQty: 30, lowStockThreshold: 8, active: true },
+  { id: "kp-singara", sku: "MK-SINGARA", name: "Crispy Singara", category: "Snacks", image: "/images/menu/singara.jpg", vendor: "RDX", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 40, sellingPriceCents: 100, taxRateBps: 700, stockQty: 60, lowStockThreshold: 12, active: true },
+  { id: "kp-chai", sku: "MK-CHAI", name: "Masala Chai", category: "Drinks", image: "/images/kiosk-masala-chai.jpg", vendor: "RDX", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 50, sellingPriceCents: 200, taxRateBps: 1900, stockQty: 80, lowStockThreshold: 15, active: true },
+  { id: "kp-water", sku: "MK-WATER", name: "Still Water 0.5L", category: "Drinks", image: "/images/kiosk-water.jpg", vendor: "RDX", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 25, sellingPriceCents: 100, taxRateBps: 1900, stockQty: 6, lowStockThreshold: 10, active: true },
+  { id: "kp-shahi-chola", sku: "MK-SHAHI-CHOLA", name: "Shahi Chola Bhuna", category: "Snacks", image: "/images/kiosk-chola-bhuna.jpg", vendor: "Rashed", isWeightBased: true, pricingStepQty: 50, purchaseCostCents: 45, sellingPriceCents: 100, taxRateBps: 700, stockQty: 5000, lowStockThreshold: 500, active: true },
+  { id: "kp-rashed-singara", sku: "MK-DESHI-SINGARA", name: "Deshi Singara", category: "Snacks", image: "/images/menu/singara.jpg", vendor: "Rashed", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 40, sellingPriceCents: 100, taxRateBps: 700, stockQty: 60, lowStockThreshold: 12, active: true },
+  { id: "kp-haidan-shomucha", sku: "MK-SPEC-SHOMUCHA", name: "Special Shomucha", category: "Snacks", image: "/images/vegetable-samosa.jpg", vendor: "Haidan", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 60, sellingPriceCents: 150, taxRateBps: 700, stockQty: 60, lowStockThreshold: 12, active: true },
 ];
 
 const SEED_EVENTS: KioskEvent[] = [
@@ -223,9 +226,17 @@ const SEED_EVENTS: KioskEvent[] = [
 const WEIGHT_PRESETS = [50, 100, 150, 200, 250, 500, 1000];
 
 const mergeWithSeedProducts = (saved: KioskProduct[]): KioskProduct[] => {
-  const existingIds = new Set(saved.map(p => p.id));
+  const seedById = new Map(SEED_PRODUCTS.map(sp => [sp.id, sp]));
+  const updated = saved.map(p => {
+    if (!p.vendor) {
+      const sp = seedById.get(p.id);
+      return { ...p, vendor: sp?.vendor || "RDX" };
+    }
+    return p;
+  });
+  const existingIds = new Set(updated.map(p => p.id));
   const missing = SEED_PRODUCTS.filter(sp => !existingIds.has(sp.id));
-  return missing.length > 0 ? [...saved, ...missing] : saved;
+  return missing.length > 0 ? [...updated, ...missing] : updated;
 };
 
 const loadLS = <T,>(key: string, fallback: T): T => {
