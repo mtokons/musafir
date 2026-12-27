@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  Banknote, BarChart3, Building2, Calendar, CheckCircle2, CreditCard, Download, Edit3, KeyRound,
+  Banknote, BarChart3, Building2, Calendar, CheckCircle2, CreditCard, Download, Edit3, Eye, EyeOff, KeyRound,
   LayoutDashboard, Lock, LogOut, Mail, Package, Plus, Printer, RefreshCw, RotateCcw, Search, Shield,
   ShoppingBag, Send, Trash2, UserCheck, UserPlus, Users, Wifi, WifiOff,
 } from "lucide-react";
@@ -769,6 +769,19 @@ export function MusafirKioskTab({
     setPStock(String(p.stockQty));
     setPWeight(p.isWeightBased);
     setPStep(String(p.pricingStepQty));
+  };
+
+  const toggleHideProduct = (id: string) => {
+    const target = products.find(p => p.id === id);
+    if (!target) return;
+    const nextActive = !target.active;
+    save("musafir-kiosk-products", products.map(p => (p.id === id ? { ...p, active: nextActive } : p)), setProducts);
+    log(nextActive ? "PRODUCT_SHOWN" : "PRODUCT_HIDDEN", `${target.sku} — ${target.name}`);
+    notify(
+      nextActive
+        ? (bn ? `"${target.name}" এখন POS-এ দেখাবে।` : `"${target.name}" is now visible on POS.`)
+        : (bn ? `"${target.name}" POS থেকে লুকানো হয়েছে।` : `"${target.name}" is now hidden from POS.`),
+    );
   };
 
   const deleteKioskProduct = (id: string) => {
@@ -1671,15 +1684,25 @@ export function MusafirKioskTab({
             )}
           </form>
           {products.map(p => (
-            <div key={p.id} style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "9px 0", borderBottom: "1px solid #f5f5f4", fontSize: "0.86rem" }}>
+            <div key={p.id} style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "9px 0", borderBottom: "1px solid #f5f5f4", fontSize: "0.86rem", opacity: p.active ? 1 : 0.55 }}>
               <span>
                 <b>{p.name}</b>
+                {!p.active && <span style={{ marginLeft: 5, fontSize: "0.68rem", background: "#fee2e2", color: "#991b1b", border: "1px solid #fca5a5", borderRadius: 999, padding: "1px 6px", fontWeight: 800 }}>{bn ? "লুকানো" : "HIDDEN"}</span>}
                 {p.batchLabel && <span style={{ marginLeft: 5, fontSize: "0.7rem", background: "#f0fdf4", color: "#14532d", border: "1px solid #86efac", borderRadius: 999, padding: "1px 6px", fontWeight: 700 }}>{p.batchLabel}</span>}
                 {p.vendor && <span style={{ marginLeft: 5, fontSize: "0.7rem", background: "#fefce8", color: "#854d0e", border: "1px solid #fde047", borderRadius: 999, padding: "1px 6px", fontWeight: 700 }}>Vendor: {p.vendor}</span>}
                 {" "}<small style={{ color: "#78716c" }}>({p.sku}) · {p.category}</small>
               </span>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
                 <span><b>{formatEuroFromCents(p.sellingPriceCents)}</b> / {p.isWeightBased ? `${p.pricingStepQty}g` : "pc"} · Stock: <b style={{ color: p.stockQty <= p.lowStockThreshold ? "#b45309" : "#14532d" }}>{p.stockQty}</b></span>
+                <button
+                  type="button"
+                  className="button admin-secondary"
+                  style={{ padding: "4px 8px", fontSize: "0.75rem", background: p.active ? undefined : "#f0fdf4", color: p.active ? undefined : "#14532d", borderColor: p.active ? undefined : "#86efac" }}
+                  onClick={() => toggleHideProduct(p.id)}
+                  title={p.active ? "Hide from POS" : "Show on POS"}
+                >
+                  {p.active ? <><EyeOff size={13} /> {bn ? "লুকান" : "Hide"}</> : <><Eye size={13} /> {bn ? "দেখান" : "Show"}</>}
+                </button>
                 <button type="button" className="button admin-secondary" style={{ padding: "4px 8px", fontSize: "0.75rem" }} onClick={() => startEditProduct(p)}>
                   <Edit3 size={13} /> Edit
                 </button>
