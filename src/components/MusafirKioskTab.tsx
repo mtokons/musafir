@@ -217,6 +217,7 @@ const SEED_PRODUCTS: KioskProduct[] = [
   { id: "kp-shahi-chola", sku: "MK-SHAHI-CHOLA", name: "Shahi Chola Bhuna", category: "Snacks", image: "/images/kiosk-chola-bhuna.jpg", vendor: "Rashed", isWeightBased: true, pricingStepQty: 50, purchaseCostCents: 45, sellingPriceCents: 100, taxRateBps: 700, stockQty: 5000, lowStockThreshold: 500, active: true },
   { id: "kp-rashed-singara", sku: "MK-DESHI-SINGARA", name: "Deshi Singara", category: "Snacks", image: "/images/menu/singara.jpg", vendor: "Rashed", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 40, sellingPriceCents: 100, taxRateBps: 700, stockQty: 60, lowStockThreshold: 12, active: true },
   { id: "kp-haidan-shomucha", sku: "MK-SPEC-SHOMUCHA", name: "Special Shomucha", category: "Snacks", image: "/images/vegetable-samosa.jpg", vendor: "Haidan", isWeightBased: false, pricingStepQty: 1, purchaseCostCents: 60, sellingPriceCents: 150, taxRateBps: 700, stockQty: 60, lowStockThreshold: 12, active: true },
+  { id: "kp-haider-chola", sku: "MK-HAIDER-CHOLA", name: "Classic Chola Bhuna", category: "Snacks", image: "/images/kiosk-chola-bhuna.jpg", vendor: "Haider", isWeightBased: true, pricingStepQty: 50, purchaseCostCents: 45, sellingPriceCents: 100, taxRateBps: 700, stockQty: 5000, lowStockThreshold: 500, active: true },
 ];
 
 const SEED_EVENTS: KioskEvent[] = [
