@@ -6,7 +6,7 @@ import {
   LayoutDashboard, Lock, LogOut, Mail, Package, Plus, Printer, RefreshCw, RotateCcw, Search, Shield,
   ShoppingBag, Send, Trash2, UserCheck, UserPlus, Users, Wifi, WifiOff,
 } from "lucide-react";
-import { doc, setDoc } from "firebase/firestore";
+import { collection, doc, getDocs, setDoc } from "firebase/firestore";
 import { useApp } from "../context";
 import { db, isFirebaseConfigured } from "../lib/firebase";
 import { calculateLineTotalCents, calculateTaxCents, canUseCredit, formatEuroFromCents } from "../lib/kiosk-pricing";
@@ -338,6 +338,64 @@ export function MusafirKioskTab({
   const [evLoc, setEvLoc] = useState("");
   const [expDesc, setExpDesc] = useState("");
   const [expEuro, setExpEuro] = useState("");
+
+  // Daily Reports filter (YYYY-MM-DD in local timezone; "" = All Dates)
+  const toLocalDateKey = (iso: string): string => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  };
+  const todayKey = toLocalDateKey(new Date().toISOString());
+  const yesterdayKey = toLocalDateKey(new Date(Date.now() - 86_400_000).toISOString());
+  const [reportDate, setReportDate] = useState<string>("");
+  const [refreshingCloud, setRefreshingCloud] = useState(false);
+
+  const syncOrdersFromCloud = async (quiet = false) => {
+    if (!isManager || !db || !isFirebaseConfigured || !online) return;
+    setRefreshingCloud(true);
+    try {
+      const snap = await getDocs(collection(db, "kioskOrders"));
+      const cloudOrders: KioskOrder[] = [];
+      snap.forEach(d => {
+        const data = d.data() as KioskOrder;
+        if (data && data.idempotencyKey && Array.isArray(data.items)) {
+          cloudOrders.push(data);
+        }
+      });
+      const localOrders = loadLS<KioskOrder[]>("musafir-kiosk-orders", []);
+      const byKey = new Map<string, KioskOrder>();
+      for (const o of localOrders) byKey.set(o.idempotencyKey || o.id, o);
+      for (const o of cloudOrders) {
+        const k = o.idempotencyKey || o.id;
+        // Prefer cloud copy when present (it is authoritative for synced orders)
+        byKey.set(k, o);
+      }
+      const merged = Array.from(byKey.values()).sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      );
+      save("musafir-kiosk-orders", merged, setOrders);
+      if (!quiet) {
+        notify(
+          bn
+            ? `✓ ক্লাউড থেকে ${cloudOrders.length}টি অর্ডার সিংক হয়েছে।`
+            : `✓ Synced ${cloudOrders.length} order(s) from cloud.`,
+        );
+      }
+    } catch {
+      if (!quiet) notify(bn ? "ক্লাউড সিংক করা যায়নি।" : "Could not sync orders from cloud.");
+    } finally {
+      setRefreshingCloud(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isManager && online) {
+      void syncOrdersFromCloud(true);
+    }
+  }, [isManager, online]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Hydrate persisted kiosk state
   useEffect(() => {
@@ -1916,28 +1974,43 @@ export function MusafirKioskTab({
         </section>
       )}
 
-      {/* REPORTS & CSV + VENDOR-WISE SALES SUMMARY */}
+      {/* REPORTS & CSV + DAILY PRODUCT-WISE & VENDOR-WISE SALES SUMMARY */}
       {subTab === "reports" && (() => {
+        const reportOrders = reportDate
+          ? orders.filter(o => toLocalDateKey(o.createdAt) === reportDate)
+          : orders;
+        const reportExpenses = reportDate
+          ? expenses.filter(e => toLocalDateKey(e.createdAt) === reportDate)
+          : expenses;
+        const reportRevenueCents = reportOrders.reduce((s, o) => s + (Number(o.totalCents) || 0), 0);
+        const reportDiscountCents = reportOrders.reduce((s, o) => s + (Number(o.discountCents) || 0), 0);
+        const reportExpenseCents = reportExpenses.reduce((s, e) => s + (Number(e.amountCents) || 0), 0);
+        const dateSuffix = reportDate || "all-dates";
+        const availableDates = Array.from(new Set(orders.map(o => toLocalDateKey(o.createdAt)))).sort().reverse();
+
         const vendorMap = new Map<string, { vendor: string; items: number; revenueCents: number; products: Map<string, { qty: number; revCents: number; unit: string }> }>();
-        orders.forEach(o => {
-          o.items.forEach(item => {
+        reportOrders.forEach(o => {
+          (o.items || []).forEach(item => {
             const pMatch = products.find(p => p.id === item.productId);
             const vName = item.vendor || pMatch?.vendor || "Unassigned";
-            const unit = item.qtyLabel.endsWith("g") ? "g" : "pcs";
+            const unit = item.qtyLabel?.endsWith("g") ? "g" : "pcs";
             const entry = vendorMap.get(vName) ?? { vendor: vName, items: 0, revenueCents: 0, products: new Map() };
             entry.items += 1;
-            entry.revenueCents += item.lineTotalCents;
+            const lineCents = Number(item.lineTotalCents) || 0;
+            entry.revenueCents += lineCents;
             const prodKey = item.batchLabel ? `${item.name} (${item.batchLabel})` : item.name;
             const prev = entry.products.get(prodKey) ?? { qty: 0, revCents: 0, unit };
-            prev.qty += item.quantity;
-            prev.revCents += item.lineTotalCents;
+            prev.qty += Number(item.quantity) || 0;
+            prev.revCents += lineCents;
             entry.products.set(prodKey, prev);
             vendorMap.set(vName, entry);
           });
         });
         const vendorRows = Array.from(vendorMap.values()).sort((a, b) => b.revenueCents - a.revenueCents);
+        const vendorTotalCents = vendorRows.reduce((s, v) => s + v.revenueCents, 0);
         const vendorCsvRows = vendorRows.flatMap(v =>
           Array.from(v.products.entries()).map(([prodName, d]) => [
+            reportDate || "All Dates",
             v.vendor,
             prodName,
             `${d.qty} ${d.unit}`,
@@ -1946,16 +2019,16 @@ export function MusafirKioskTab({
         );
 
         const productMap = new Map<string, { name: string; unit: string; totalQty: number; orderCount: number; revenueCents: number; vendors: Set<string> }>();
-        orders.forEach(o => {
+        reportOrders.forEach(o => {
           const seenInOrder = new Set<string>();
-          o.items.forEach(item => {
+          (o.items || []).forEach(item => {
             const pMatch = products.find(p => p.id === item.productId);
             const vName = item.vendor || pMatch?.vendor || "Unassigned";
-            const unit = item.qtyLabel.endsWith("g") ? "g" : "pcs";
+            const unit = item.qtyLabel?.endsWith("g") ? "g" : "pcs";
             const prodKey = item.batchLabel ? `${item.name} (${item.batchLabel})` : item.name;
             const entry = productMap.get(prodKey) ?? { name: prodKey, unit, totalQty: 0, orderCount: 0, revenueCents: 0, vendors: new Set<string>() };
-            entry.totalQty += item.quantity;
-            entry.revenueCents += item.lineTotalCents;
+            entry.totalQty += Number(item.quantity) || 0;
+            entry.revenueCents += Number(item.lineTotalCents) || 0;
             entry.vendors.add(vName);
             if (!seenInOrder.has(prodKey)) {
               entry.orderCount += 1;
@@ -1965,7 +2038,10 @@ export function MusafirKioskTab({
           });
         });
         const productRows = Array.from(productMap.values()).sort((a, b) => b.revenueCents - a.revenueCents);
+        const productTotalCents = productRows.reduce((s, p) => s + p.revenueCents, 0);
+        const netMatchesProducts = productTotalCents - reportDiscountCents === reportRevenueCents;
         const productCsvRows = productRows.map(p => [
+          reportDate || "All Dates",
           p.name,
           `${p.totalQty} ${p.unit}`,
           String(p.orderCount),
@@ -1976,34 +2052,86 @@ export function MusafirKioskTab({
         return (
           <section className="data-card" style={{ display: "grid", gap: 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-              <h2>{bn ? "রিপোর্ট ও CSV এক্সপোর্ট" : "Reports & CSV Export"}</h2>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <div>
+                <h2 style={{ margin: 0 }}>{bn ? "দৈনিক রিপোর্ট ও CSV এক্সপোর্ট" : "Daily Reports & CSV Export"}</h2>
+                <small style={{ color: "#57534e" }}>
+                  {reportDate ? `${bn ? "তারিখ:" : "Date:"} ${reportDate}` : (bn ? "সকল তারিখ একত্রে" : "All Dates Combined")} · {reportOrders.length} {bn ? "টি অর্ডার" : "order(s)"}
+                </small>
+              </div>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button type="button" className="button admin-secondary" disabled={!online || refreshingCloud} onClick={() => void syncOrdersFromCloud(false)}>
+                  <RefreshCw size={14} /> {refreshingCloud ? "Syncing..." : (bn ? "ক্লাউড সিংক" : "Sync Cloud")}
+                </button>
                 <button type="button" className="button admin-secondary" onClick={() => printKioskPaymentPoster(payConfig)}>
-                  <Printer size={14} /> {bn ? "ব্যাংক ও PayPal QR PDF" : "Print Bank & PayPal QR PDF"}
+                  <Printer size={14} /> {bn ? "QR PDF" : "QR PDF"}
                 </button>
-                <button type="button" className="button admin-secondary" onClick={() => downloadKioskCsv("musafir-kiosk-products.csv", ["Product", "Total Qty", "Orders", "Vendors", "Revenue EUR"], productCsvRows)}>
-                  <Download size={14} /> {bn ? "পণ্য CSV" : "Export Product CSV"}
+                <button type="button" className="button admin-secondary" onClick={() => downloadKioskCsv(`musafir-kiosk-products-${dateSuffix}.csv`, ["Date", "Product", "Total Qty", "Orders", "Vendors", "Revenue EUR"], productCsvRows)}>
+                  <Download size={14} /> {bn ? "পণ্য CSV" : "Product CSV"}
                 </button>
-                <button type="button" className="button admin-secondary" onClick={() => downloadKioskCsv("musafir-kiosk-vendors.csv", ["Vendor", "Product", "Total Qty", "Total EUR"], vendorCsvRows)}>
-                  <Download size={14} /> {bn ? "ভেন্ডর CSV" : "Export Vendor CSV"}
+                <button type="button" className="button admin-secondary" onClick={() => downloadKioskCsv(`musafir-kiosk-vendors-${dateSuffix}.csv`, ["Date", "Vendor", "Product", "Total Qty", "Total EUR"], vendorCsvRows)}>
+                  <Download size={14} /> {bn ? "ভেন্ডর CSV" : "Vendor CSV"}
                 </button>
-                <button type="button" className="button button-dark" onClick={() => downloadKioskCsv("musafir-kiosk-sales.csv", ["Order", "Event", "Method", "Member", "Vendors", "Total EUR", "Date"], orders.map(o => [o.orderNumber, o.eventName, o.paymentMethod, o.memberCode ?? "", Array.from(new Set(o.items.map(i => i.vendor || products.find(p => p.id === i.productId)?.vendor || "Unassigned"))).join(" | "), (o.totalCents / 100).toFixed(2), o.createdAt]))}>
-                  <Download size={14} /> Export Sales CSV
+                <button type="button" className="button button-dark" onClick={() => downloadKioskCsv(`musafir-kiosk-sales-${dateSuffix}.csv`, ["Order", "Date", "Event", "Method", "Member", "Vendors", "Subtotal EUR", "Discount EUR", "Total EUR"], reportOrders.map(o => [o.orderNumber, toLocalDateKey(o.createdAt), o.eventName, o.paymentMethod, o.memberCode ?? "", Array.from(new Set((o.items || []).map(i => i.vendor || products.find(p => p.id === i.productId)?.vendor || "Unassigned"))).join(" | "), ((o.subtotalCents || 0) / 100).toFixed(2), ((o.discountCents || 0) / 100).toFixed(2), ((o.totalCents || 0) / 100).toFixed(2)]))}>
+                  <Download size={14} /> Sales CSV
                 </button>
               </div>
             </div>
-            <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))" }}>
-              <div><small>Revenue</small><b style={{ display: "block", fontSize: "1.2rem" }}>{formatEuroFromCents(activeTotalSales)}</b></div>
-              <div><small>Expenses</small><b style={{ display: "block", fontSize: "1.2rem" }}>{formatEuroFromCents(expenseTotal)}</b></div>
-              <div><small>Net Margin</small><b style={{ display: "block", fontSize: "1.2rem" }}>{formatEuroFromCents(activeTotalSales - expenseTotal)}</b></div>
-              <div><small>Outstanding Credit</small><b style={{ display: "block", fontSize: "1.2rem" }}>{formatEuroFromCents(outstandingTotal)}</b></div>
+
+            {/* Daily Date Selector Bar */}
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, background: "#faf8f5", border: "1px solid #e7e0d2", borderRadius: 12, padding: "8px 10px" }}>
+              <b style={{ fontSize: "0.78rem", color: "#14532d", marginRight: 4 }}>{bn ? "তারিখ নির্বাচন:" : "Report Date:"}</b>
+              <button type="button" className={`button ${reportDate === "" ? "button-dark" : "admin-secondary"}`} style={{ padding: "5px 10px", fontSize: "0.74rem" }} onClick={() => setReportDate("")}>
+                {bn ? "সব তারিখ" : "All Dates"}
+              </button>
+              <button type="button" className={`button ${reportDate === todayKey ? "button-dark" : "admin-secondary"}`} style={{ padding: "5px 10px", fontSize: "0.74rem" }} onClick={() => setReportDate(todayKey)}>
+                {bn ? "আজ" : "Today"}
+              </button>
+              <button type="button" className={`button ${reportDate === yesterdayKey ? "button-dark" : "admin-secondary"}`} style={{ padding: "5px 10px", fontSize: "0.74rem" }} onClick={() => setReportDate(yesterdayKey)}>
+                {bn ? "গতকাল" : "Yesterday"}
+              </button>
+              <input
+                type="date"
+                value={reportDate}
+                onChange={e => setReportDate(e.target.value)}
+                style={{ padding: "4px 8px", borderRadius: 8, border: "1px solid #d6cbb5", fontSize: "0.76rem", background: "#fff" }}
+              />
+              {availableDates.length > 0 && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                  {availableDates.slice(0, 6).map(d => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setReportDate(d)}
+                      style={{ border: reportDate === d ? "1.5px solid #14532d" : "1px solid #d6cbb5", background: reportDate === d ? "#f0fdf4" : "#fff", color: "#14532d", borderRadius: 999, padding: "2px 8px", fontSize: "0.7rem", fontWeight: 700, cursor: "pointer" }}
+                    >
+                      {d}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
+
+            {/* Summary KPIs + Reconciliation Check */}
+            <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))" }}>
+              <div><small>{bn ? "মোট বিক্রি" : "Revenue"}</small><b style={{ display: "block", fontSize: "1.2rem", color: "#14532d" }}>{formatEuroFromCents(reportRevenueCents)}</b></div>
+              <div><small>{bn ? "ডিসকাউন্ট" : "Discounts"}</small><b style={{ display: "block", fontSize: "1.2rem", color: "#b45309" }}>{formatEuroFromCents(reportDiscountCents)}</b></div>
+              <div><small>{bn ? "খরচ" : "Expenses"}</small><b style={{ display: "block", fontSize: "1.2rem" }}>{formatEuroFromCents(reportExpenseCents)}</b></div>
+              <div><small>{bn ? "নিট লাভ" : "Net Margin"}</small><b style={{ display: "block", fontSize: "1.2rem" }}>{formatEuroFromCents(reportRevenueCents - reportExpenseCents)}</b></div>
+              <div><small>{bn ? "মোট বাকি" : "Outstanding Credit"}</small><b style={{ display: "block", fontSize: "1.2rem" }}>{formatEuroFromCents(outstandingTotal)}</b></div>
+            </div>
+
+            <div style={{ fontSize: "0.76rem", fontWeight: 700, color: netMatchesProducts ? "#166534" : "#b91c1c", background: netMatchesProducts ? "#f0fdf4" : "#fef2f2", border: `1px solid ${netMatchesProducts ? "#86efac" : "#fca5a5"}`, borderRadius: 8, padding: "6px 10px" }}>
+              {netMatchesProducts
+                ? `✓ Reconciled: Products (${formatEuroFromCents(productTotalCents)}) − Discounts (${formatEuroFromCents(reportDiscountCents)}) = Revenue (${formatEuroFromCents(reportRevenueCents)})`
+                : `⚠ Check difference: Products (${formatEuroFromCents(productTotalCents)}) − Discounts (${formatEuroFromCents(reportDiscountCents)}) vs Revenue (${formatEuroFromCents(reportRevenueCents)}) — click "Sync Cloud" above to pull all orders from every tablet.`}
+            </div>
+
             <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 12, padding: 12, display: "grid", gap: 8 }}>
               <h3 style={{ margin: 0, fontSize: "0.95rem", color: "#14532d" }}>
-                {bn ? "পণ্য ভিত্তিক বিক্রয় রিপোর্ট" : "Product-Wise Sales Report"}
+                {bn ? "দৈনিক পণ্য ভিত্তিক বিক্রয় রিপোর্ট" : "Daily Product-Wise Sales Report"} {reportDate ? `(${reportDate})` : ""}
               </h3>
               {productRows.length === 0 ? (
-                <small style={{ color: "#57534e" }}>{bn ? "এখনো কোনো বিক্রি হয়নি।" : "No product sales recorded yet."}</small>
+                <small style={{ color: "#57534e" }}>{bn ? "এই তারিখে কোনো বিক্রি হয়নি।" : "No product sales recorded for this date."}</small>
               ) : (
                 <div style={{ overflowX: "auto" }}>
                   <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.84rem" }}>
@@ -2026,17 +2154,24 @@ export function MusafirKioskTab({
                           <td style={{ padding: "7px 4px", textAlign: "right", fontWeight: 800, color: "#14532d" }}>{formatEuroFromCents(p.revenueCents)}</td>
                         </tr>
                       ))}
+                      <tr style={{ borderTop: "2px solid #14532d", fontWeight: 800, background: "#dcfce7" }}>
+                        <td colSpan={4} style={{ padding: "7px 4px", color: "#14532d" }}>{bn ? "মোট (সব পণ্য)" : "Total (All Products)"}</td>
+                        <td style={{ padding: "7px 4px", textAlign: "right", color: "#14532d" }}>{formatEuroFromCents(productTotalCents)}</td>
+                      </tr>
                     </tbody>
                   </table>
                 </div>
               )}
             </div>
             <div style={{ background: "#faf8f5", border: "1px solid #e7e0d2", borderRadius: 12, padding: 12, display: "grid", gap: 8 }}>
-              <h3 style={{ margin: 0, fontSize: "0.95rem", color: "#14532d" }}>
-                {bn ? "ভেন্ডর ভিত্তিক বিক্রয় হিসাব (গোপন)" : "Vendor-Wise Sales Summary (Private)"}
-              </h3>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <h3 style={{ margin: 0, fontSize: "0.95rem", color: "#14532d" }}>
+                  {bn ? "দৈনিক ভেন্ডর ভিত্তিক বিক্রয় হিসাব (গোপন)" : "Daily Vendor-Wise Sales Summary (Private)"} {reportDate ? `(${reportDate})` : ""}
+                </h3>
+                <b style={{ color: "#14532d", fontSize: "0.95rem" }}>{bn ? "মোট:" : "Total:"} {formatEuroFromCents(vendorTotalCents)}</b>
+              </div>
               {vendorRows.length === 0 ? (
-                <small style={{ color: "#78716c" }}>{bn ? "এখনো কোনো বিক্রি হয়নি।" : "No sales recorded yet."}</small>
+                <small style={{ color: "#78716c" }}>{bn ? "এই তারিখে কোনো বিক্রি হয়নি।" : "No vendor sales recorded for this date."}</small>
               ) : (
                 vendorRows.map(v => (
                   <div key={v.vendor} style={{ borderTop: "1px solid #e7e0d2", paddingTop: 8, display: "grid", gap: 4, fontSize: "0.84rem" }}>
