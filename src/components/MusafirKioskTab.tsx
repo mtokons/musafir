@@ -15,7 +15,7 @@ import { printKioskReceipt } from "../lib/kiosk-receipt";
 import { printKioskPaymentPoster } from "../lib/kiosk-payment-poster";
 import { deduplicateByIdempotencyKey, type KioskQueuedTx } from "../lib/kiosk-offline-db";
 
-type KioskSubTab = "pos" | "dashboard" | "products" | "members" | "credit" | "events" | "reports" | "audit";
+type KioskSubTab = "pos" | "dashboard" | "products" | "members" | "credit" | "events" | "reports" | "finance" | "audit";
 type PayMethod = "CASH" | "CARD" | "REVOLUT" | "PAYPAL_FF" | "PAY_LATER" | "MEMBER_CODE";
 
 interface KioskPayConfig {
@@ -353,6 +353,11 @@ export function MusafirKioskTab({
   const [reportDate, setReportDate] = useState<string>("");
   const [refreshingCloud, setRefreshingCloud] = useState(false);
 
+  // Finance & Accounting state (persisted in localStorage)
+  const [defaultCommPct, setDefaultCommPct] = useState<number>(10);
+  const [vendorCommPct, setVendorCommPct] = useState<Record<string, number>>({});
+  const [vendorPayouts, setVendorPayouts] = useState<Record<string, { paidAt: string; amountCents: number }>>({});
+
   const syncOrdersFromCloud = async (quiet = false) => {
     if (!isManager || !db || !isFirebaseConfigured || !online) return;
     setRefreshingCloud(true);
@@ -407,6 +412,9 @@ export function MusafirKioskTab({
     setExpenses(loadLS("musafir-kiosk-expenses", []));
     setAuditLogs(loadLS("musafir-kiosk-audit", []));
     setSyncQueue(loadLS("musafir-kiosk-sync-queue", []));
+    setDefaultCommPct(loadLS<number>("musafir-kiosk-default-comm-pct", 10));
+    setVendorCommPct(loadLS<Record<string, number>>("musafir-kiosk-vendor-comm-pct", {}));
+    setVendorPayouts(loadLS<Record<string, { paidAt: string; amountCents: number }>>("musafir-kiosk-vendor-payouts", {}));
     const savedCfg = loadLS<Partial<KioskPayConfig>>("musafir-kiosk-pay-config", {});
     setPayConfig({
       ...DEFAULT_PAY_CONFIG,
@@ -967,6 +975,7 @@ export function MusafirKioskTab({
     { id: "credit", label: bn ? "বাকি খাতা" : "Credit Ledger", icon: CreditCard, adminOnly: true },
     { id: "events", label: bn ? "ইভেন্ট" : "Events", icon: Calendar, adminOnly: true },
     { id: "reports", label: bn ? "রিপোর্ট" : "Reports", icon: BarChart3, adminOnly: true },
+    { id: "finance", label: bn ? "ফিন্যান্স ও হিসাব" : "Finance & Accounting", icon: Banknote, adminOnly: true },
     { id: "audit", label: bn ? "সিংক ও লগ" : "Sync & Audit", icon: Shield, adminOnly: true },
   ];
   // Normal users see ONLY POS and Club Members; Admins see ALL tabs
@@ -2190,6 +2199,403 @@ export function MusafirKioskTab({
                 ))
               )}
             </div>
+          </section>
+        );
+      })()}
+
+      {/* FINANCE & ACCOUNTING (Admin-Only: Order Value, Discounts, Actual Received, Commission, Pay to Vendor) */}
+      {subTab === "finance" && (() => {
+        const finOrders = reportDate
+          ? orders.filter(o => toLocalDateKey(o.createdAt) === reportDate)
+          : orders;
+        const finExpenses = reportDate
+          ? expenses.filter(e => toLocalDateKey(e.createdAt) === reportDate)
+          : expenses;
+        const dateSuffix = reportDate || "all-dates";
+        const availableDates = Array.from(new Set(orders.map(o => toLocalDateKey(o.createdAt)))).sort().reverse();
+
+        const grossOrderValueCents = finOrders.reduce((s, o) => s + (Number(o.subtotalCents) || 0), 0);
+        const totalDiscountCents = finOrders.reduce((s, o) => s + (Number(o.discountCents) || 0), 0);
+        const netOrderValueCents = finOrders.reduce((s, o) => s + (Number(o.totalCents) || 0), 0);
+        const actualReceivedCents = finOrders
+          .filter(o => o.paymentStatus === "PAID")
+          .reduce((s, o) => s + (Number(o.totalCents) || 0), 0);
+        const awaitingVerificationCents = finOrders
+          .filter(o => o.paymentStatus === "AWAITING_VERIFICATION")
+          .reduce((s, o) => s + (Number(o.totalCents) || 0), 0);
+        const pendingCreditCents = finOrders
+          .filter(o => o.paymentStatus === "PENDING_CREDIT")
+          .reduce((s, o) => s + (Number(o.totalCents) || 0), 0);
+        const finExpenseCents = finExpenses.reduce((s, e) => s + (Number(e.amountCents) || 0), 0);
+
+        // Payment method breakdown
+        const methodStatsMap = new Map<PayMethod, { method: PayMethod; count: number; grossCents: number; discountCents: number; receivedCents: number; pendingCents: number }>();
+        finOrders.forEach(o => {
+          const prev = methodStatsMap.get(o.paymentMethod) ?? {
+            method: o.paymentMethod,
+            count: 0,
+            grossCents: 0,
+            discountCents: 0,
+            receivedCents: 0,
+            pendingCents: 0,
+          };
+          prev.count += 1;
+          prev.grossCents += Number(o.subtotalCents) || 0;
+          prev.discountCents += Number(o.discountCents) || 0;
+          const total = Number(o.totalCents) || 0;
+          if (o.paymentStatus === "PAID") prev.receivedCents += total;
+          else prev.pendingCents += total;
+          methodStatsMap.set(o.paymentMethod, prev);
+        });
+        const methodStats = Array.from(methodStatsMap.values()).sort((a, b) => (b.receivedCents + b.pendingCents) - (a.receivedCents + a.pendingCents));
+
+        // Vendor settlement with exact integer-cent proportional discount allocation
+        interface VendorAcc {
+          vendor: string;
+          grossCents: number;
+          discountShareCents: number;
+          netCents: number;
+          receivedCents: number;
+          pendingCents: number;
+          commPct: number;
+          commissionCents: number;
+          payToVendorCents: number;
+        }
+        const vMap = new Map<string, Omit<VendorAcc, "commPct" | "commissionCents" | "payToVendorCents">>();
+        finOrders.forEach(o => {
+          const items = o.items || [];
+          const orderSub = items.reduce((s, it) => s + (Number(it.lineTotalCents) || 0), 0);
+          const orderDisc = Math.min(orderSub, Math.max(0, Number(o.discountCents) || 0));
+          let discRemaining = orderDisc;
+          items.forEach((item, idx) => {
+            const pMatch = products.find(p => p.id === item.productId);
+            const vName = item.vendor || pMatch?.vendor || "Unassigned";
+            const lineGross = Number(item.lineTotalCents) || 0;
+            const lineDisc =
+              idx === items.length - 1
+                ? discRemaining
+                : orderSub > 0
+                  ? Math.min(discRemaining, Math.round((lineGross * orderDisc) / orderSub))
+                  : 0;
+            discRemaining -= lineDisc;
+            const lineNet = Math.max(0, lineGross - lineDisc);
+            const acc = vMap.get(vName) ?? { vendor: vName, grossCents: 0, discountShareCents: 0, netCents: 0, receivedCents: 0, pendingCents: 0 };
+            acc.grossCents += lineGross;
+            acc.discountShareCents += lineDisc;
+            acc.netCents += lineNet;
+            if (o.paymentStatus === "PAID") acc.receivedCents += lineNet;
+            else acc.pendingCents += lineNet;
+            vMap.set(vName, acc);
+          });
+        });
+
+        const vendorSettlements: VendorAcc[] = Array.from(vMap.values())
+          .map(v => {
+            const pct = Math.min(100, Math.max(0, vendorCommPct[v.vendor] ?? defaultCommPct));
+            const commissionCents = Math.round((v.netCents * pct) / 100);
+            const payToVendorCents = Math.max(0, v.netCents - commissionCents);
+            return { ...v, commPct: pct, commissionCents, payToVendorCents };
+          })
+          .sort((a, b) => b.netCents - a.netCents);
+
+        const totalCommissionCents = vendorSettlements.reduce((s, v) => s + v.commissionCents, 0);
+        const totalPayToVendorsCents = vendorSettlements.reduce((s, v) => s + v.payToVendorCents, 0);
+        const totalVendorGrossCents = vendorSettlements.reduce((s, v) => s + v.grossCents, 0);
+        const totalVendorDiscCents = vendorSettlements.reduce((s, v) => s + v.discountShareCents, 0);
+        const totalVendorNetCents = vendorSettlements.reduce((s, v) => s + v.netCents, 0);
+        const totalVendorRecvCents = vendorSettlements.reduce((s, v) => s + v.receivedCents, 0);
+        const netPlatformProfitCents = totalCommissionCents - finExpenseCents;
+
+        const financeCsvRows = vendorSettlements.map(v => {
+          const payoutKey = `${dateSuffix}:${v.vendor}`;
+          const payout = vendorPayouts[payoutKey];
+          return [
+            reportDate || "All Dates",
+            v.vendor,
+            (v.grossCents / 100).toFixed(2),
+            (v.discountShareCents / 100).toFixed(2),
+            (v.netCents / 100).toFixed(2),
+            (v.receivedCents / 100).toFixed(2),
+            `${v.commPct}%`,
+            (v.commissionCents / 100).toFixed(2),
+            (v.payToVendorCents / 100).toFixed(2),
+            payout ? `PAID (${payout.paidAt.slice(0, 10)})` : "UNPAID",
+          ];
+        });
+
+        const toggleVendorPayout = (vendor: string, amountCents: number) => {
+          const key = `${dateSuffix}:${vendor}`;
+          const next = { ...vendorPayouts };
+          if (next[key]) {
+            delete next[key];
+            notify(bn ? `${vendor} পেআউট আনপেইড করা হয়েছে।` : `${vendor} payout marked unpaid.`);
+          } else {
+            next[key] = { paidAt: new Date().toISOString(), amountCents };
+            log("VENDOR_PAYOUT_PAID", `${vendor} (${dateSuffix}) ${formatEuroFromCents(amountCents)}`);
+            notify(bn ? `✓ ${vendor} কে ${formatEuroFromCents(amountCents)} পরিশোধিত চিহ্নিত হয়েছে।` : `✓ Marked ${vendor} paid (${formatEuroFromCents(amountCents)}).`);
+          }
+          save("musafir-kiosk-vendor-payouts", next, setVendorPayouts);
+        };
+
+        return (
+          <section className="data-card" style={{ display: "grid", gap: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+              <div>
+                <h2 style={{ margin: 0 }}>{bn ? "ফিন্যান্স ও অ্যাকাউন্টিং (অ্যাডমিন)" : "Finance & Accounting (Admin)"}</h2>
+                <small style={{ color: "#57534e" }}>
+                  {reportDate ? `${bn ? "তারিখ:" : "Date:"} ${reportDate}` : (bn ? "সকল তারিখ একত্রে" : "All Dates Combined")} · {finOrders.length} {bn ? "টি অর্ডার" : "order(s)"}
+                </small>
+              </div>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "0.78rem", background: "#faf8f5", border: "1px solid #d6cbb5", borderRadius: 8, padding: "4px 8px" }}>
+                  <b>{bn ? "ডিফল্ট কমিশন (%):" : "Default Comm %:"}</b>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={0.5}
+                    value={defaultCommPct}
+                    onChange={e => {
+                      const val = Math.min(100, Math.max(0, Number(e.target.value) || 0));
+                      save("musafir-kiosk-default-comm-pct", val, setDefaultCommPct);
+                    }}
+                    style={{ width: 58, padding: "2px 4px", borderRadius: 6, border: "1px solid #d6cbb5", fontWeight: 700, textAlign: "right" }}
+                  />
+                </label>
+                <button type="button" className="button admin-secondary" disabled={!online || refreshingCloud} onClick={() => void syncOrdersFromCloud(false)}>
+                  <RefreshCw size={14} /> {refreshingCloud ? "Syncing..." : (bn ? "ক্লাউড সিংক" : "Sync Cloud")}
+                </button>
+                <button
+                  type="button"
+                  className="button button-dark"
+                  onClick={() => downloadKioskCsv(
+                    `musafir-kiosk-finance-${dateSuffix}.csv`,
+                    ["Date", "Vendor", "Gross EUR", "Discount EUR", "Net EUR", "Actual Received EUR", "Commission %", "Commission EUR", "Pay to Vendor EUR", "Payout Status"],
+                    financeCsvRows,
+                  )}
+                >
+                  <Download size={14} /> {bn ? "ফিন্যান্স CSV" : "Export Finance CSV"}
+                </button>
+              </div>
+            </div>
+
+            {/* Date Filter Bar */}
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, background: "#faf8f5", border: "1px solid #e7e0d2", borderRadius: 12, padding: "8px 10px" }}>
+              <b style={{ fontSize: "0.78rem", color: "#14532d", marginRight: 4 }}>{bn ? "তারিখ নির্বাচন:" : "Period:"}</b>
+              <button type="button" className={`button ${reportDate === "" ? "button-dark" : "admin-secondary"}`} style={{ padding: "5px 10px", fontSize: "0.74rem" }} onClick={() => setReportDate("")}>
+                {bn ? "সব তারিখ" : "All Dates"}
+              </button>
+              <button type="button" className={`button ${reportDate === todayKey ? "button-dark" : "admin-secondary"}`} style={{ padding: "5px 10px", fontSize: "0.74rem" }} onClick={() => setReportDate(todayKey)}>
+                {bn ? "আজ" : "Today"}
+              </button>
+              <button type="button" className={`button ${reportDate === yesterdayKey ? "button-dark" : "admin-secondary"}`} style={{ padding: "5px 10px", fontSize: "0.74rem" }} onClick={() => setReportDate(yesterdayKey)}>
+                {bn ? "গতকাল" : "Yesterday"}
+              </button>
+              <input
+                type="date"
+                value={reportDate}
+                onChange={e => setReportDate(e.target.value)}
+                style={{ padding: "4px 8px", borderRadius: 8, border: "1px solid #d6cbb5", fontSize: "0.76rem", background: "#fff" }}
+              />
+              {availableDates.slice(0, 6).map(d => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setReportDate(d)}
+                  style={{ border: reportDate === d ? "1.5px solid #14532d" : "1px solid #d6cbb5", background: reportDate === d ? "#f0fdf4" : "#fff", color: "#14532d", borderRadius: 999, padding: "2px 8px", fontSize: "0.7rem", fontWeight: 700, cursor: "pointer" }}
+                >
+                  {d}
+                </button>
+              ))}
+            </div>
+
+            {/* Accounting Summary KPI Grid */}
+            <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
+              <div style={{ background: "#fff", border: "1px solid #e7e0d2", borderRadius: 12, padding: 10 }}>
+                <small style={{ color: "#57534e" }}>{bn ? "মোট অর্ডার মূল্য (Gross)" : "Total Order Value"}</small>
+                <b style={{ display: "block", fontSize: "1.2rem", color: "#1c1917" }}>{formatEuroFromCents(grossOrderValueCents)}</b>
+              </div>
+              <div style={{ background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 12, padding: 10 }}>
+                <small style={{ color: "#92400e" }}>{bn ? "ডিসকাউন্ট" : "Discounts Given"}</small>
+                <b style={{ display: "block", fontSize: "1.2rem", color: "#b45309" }}>−{formatEuroFromCents(totalDiscountCents)}</b>
+              </div>
+              <div style={{ background: "#f8fafc", border: "1px solid #cbd5e1", borderRadius: 12, padding: 10 }}>
+                <small style={{ color: "#334155" }}>{bn ? "নিট অর্ডার মূল্য" : "Net Collectible"}</small>
+                <b style={{ display: "block", fontSize: "1.2rem", color: "#0f172a" }}>{formatEuroFromCents(netOrderValueCents)}</b>
+              </div>
+              <div style={{ background: "#f0fdf4", border: "1.5px solid #86efac", borderRadius: 12, padding: 10 }}>
+                <small style={{ color: "#166534" }}>{bn ? "প্রকৃত প্রাপ্ত (PAID)" : "Actual Received (PAID)"}</small>
+                <b style={{ display: "block", fontSize: "1.2rem", color: "#14532d" }}>{formatEuroFromCents(actualReceivedCents)}</b>
+              </div>
+              <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 12, padding: 10 }}>
+                <small style={{ color: "#991b1b" }}>{bn ? "যাচাই বাকি / বকেয়া" : "Unverified / Credit"}</small>
+                <b style={{ display: "block", fontSize: "1.1rem", color: "#b91c1c" }}>{formatEuroFromCents(awaitingVerificationCents + pendingCreditCents)}</b>
+                <small style={{ fontSize: "0.68rem", color: "#7f1d1d" }}>
+                  {formatEuroFromCents(awaitingVerificationCents)} verify · {formatEuroFromCents(pendingCreditCents)} credit
+                </small>
+              </div>
+              <div style={{ background: "#eff6ff", border: "1px solid #93c5fd", borderRadius: 12, padding: 10 }}>
+                <small style={{ color: "#1e40af" }}>{bn ? "প্ল্যাটফর্ম কমিশন" : "Platform Commission"}</small>
+                <b style={{ display: "block", fontSize: "1.2rem", color: "#1d4ed8" }}>{formatEuroFromCents(totalCommissionCents)}</b>
+              </div>
+              <div style={{ background: "#faf5ff", border: "1px solid #d8b4fe", borderRadius: 12, padding: 10 }}>
+                <small style={{ color: "#6b21a8" }}>{bn ? "ভেন্ডরকে প্রদেয়" : "Pay to Vendors"}</small>
+                <b style={{ display: "block", fontSize: "1.2rem", color: "#7e22ce" }}>{formatEuroFromCents(totalPayToVendorsCents)}</b>
+              </div>
+              <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 12, padding: 10 }}>
+                <small style={{ color: "#166534" }}>{bn ? "নিট প্ল্যাটফর্ম লাভ" : "Net Profit (Comm − Exp)"}</small>
+                <b style={{ display: "block", fontSize: "1.2rem", color: netPlatformProfitCents >= 0 ? "#14532d" : "#b91c1c" }}>{formatEuroFromCents(netPlatformProfitCents)}</b>
+                <small style={{ fontSize: "0.68rem", color: "#57534e" }}>Exp: {formatEuroFromCents(finExpenseCents)}</small>
+              </div>
+            </div>
+
+            {/* Payment Method Breakdown */}
+            <div style={{ background: "#faf8f5", border: "1px solid #e7e0d2", borderRadius: 12, padding: 12, display: "grid", gap: 8 }}>
+              <h3 style={{ margin: 0, fontSize: "0.95rem", color: "#14532d" }}>
+                {bn ? "পেমেন্ট পদ্ধতি অনুযায়ী প্রাপ্তি" : "Payment Method Breakdown"}
+              </h3>
+              {methodStats.length === 0 ? (
+                <small style={{ color: "#78716c" }}>{bn ? "এই তারিখে কোনো অর্ডার নেই।" : "No orders for this period."}</small>
+              ) : (
+                <div style={{ overflowX: "auto" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem" }}>
+                    <thead>
+                      <tr style={{ borderBottom: "1.5px solid #d6cbb5", textAlign: "left", color: "#14532d" }}>
+                        <th style={{ padding: "6px 4px" }}>{bn ? "পদ্ধতি" : "Method"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "অর্ডার" : "Orders"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "মোট (Gross)" : "Gross"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "ডিসকাউন্ট" : "Discount"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "প্রাপ্ত (PAID)" : "Actual Received"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "বাকি / অপেক্ষমাণ" : "Pending"}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {methodStats.map(m => (
+                        <tr key={m.method} style={{ borderBottom: "1px solid #e7e0d2" }}>
+                          <td style={{ padding: "6px 4px", fontWeight: 700 }}>{m.method}</td>
+                          <td style={{ padding: "6px 4px", textAlign: "right" }}>{m.count}</td>
+                          <td style={{ padding: "6px 4px", textAlign: "right" }}>{formatEuroFromCents(m.grossCents)}</td>
+                          <td style={{ padding: "6px 4px", textAlign: "right", color: "#b45309" }}>{formatEuroFromCents(m.discountCents)}</td>
+                          <td style={{ padding: "6px 4px", textAlign: "right", fontWeight: 800, color: "#166534" }}>{formatEuroFromCents(m.receivedCents)}</td>
+                          <td style={{ padding: "6px 4px", textAlign: "right", color: "#b91c1c" }}>{formatEuroFromCents(m.pendingCents)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Vendor Settlement, Platform Commission & Payout Table */}
+            <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 12, padding: 12, display: "grid", gap: 8 }}>
+              <h3 style={{ margin: 0, fontSize: "0.95rem", color: "#14532d" }}>
+                {bn ? "ভেন্ডর কমিশন ও পেমেন্ট সেটেলমেন্ট (গোপন)" : "Vendor Commission & Payout Settlement (Private)"}
+              </h3>
+              {vendorSettlements.length === 0 ? (
+                <small style={{ color: "#57534e" }}>{bn ? "এই তারিখে কোনো ভেন্ডর বিক্রি নেই।" : "No vendor sales for this period."}</small>
+              ) : (
+                <div style={{ overflowX: "auto" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.81rem" }}>
+                    <thead>
+                      <tr style={{ borderBottom: "1.5px solid #86efac", textAlign: "left", color: "#14532d" }}>
+                        <th style={{ padding: "6px 4px" }}>{bn ? "ভেন্ডর" : "Vendor"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "Gross" : "Gross"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "ডিসকাউন্ট" : "Disc"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "নিট" : "Net"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "প্রাপ্ত" : "Received"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "কমিশন %" : "Comm %"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "কমিশন €" : "Comm €"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "ভেন্ডরকে দিন" : "Pay Vendor"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "center" }}>{bn ? "স্ট্যাটাস" : "Payout"}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {vendorSettlements.map(v => {
+                        const payout = vendorPayouts[`${dateSuffix}:${v.vendor}`];
+                        return (
+                          <tr key={v.vendor} style={{ borderBottom: "1px solid #dcfce7" }}>
+                            <td style={{ padding: "7px 4px", fontWeight: 800, color: "#14532d" }}>{v.vendor}</td>
+                            <td style={{ padding: "7px 4px", textAlign: "right" }}>{formatEuroFromCents(v.grossCents)}</td>
+                            <td style={{ padding: "7px 4px", textAlign: "right", color: "#b45309" }}>{formatEuroFromCents(v.discountShareCents)}</td>
+                            <td style={{ padding: "7px 4px", textAlign: "right", fontWeight: 700 }}>{formatEuroFromCents(v.netCents)}</td>
+                            <td style={{ padding: "7px 4px", textAlign: "right", color: "#166534" }}>{formatEuroFromCents(v.receivedCents)}</td>
+                            <td style={{ padding: "7px 4px", textAlign: "right" }}>
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                step={0.5}
+                                value={v.commPct}
+                                onChange={e => {
+                                  const nextPct = Math.min(100, Math.max(0, Number(e.target.value) || 0));
+                                  save("musafir-kiosk-vendor-comm-pct", { ...vendorCommPct, [v.vendor]: nextPct }, setVendorCommPct);
+                                }}
+                                style={{ width: 52, padding: "2px 4px", borderRadius: 5, border: "1px solid #86efac", textAlign: "right", fontWeight: 700, background: "#fff" }}
+                              />
+                            </td>
+                            <td style={{ padding: "7px 4px", textAlign: "right", color: "#1d4ed8", fontWeight: 700 }}>{formatEuroFromCents(v.commissionCents)}</td>
+                            <td style={{ padding: "7px 4px", textAlign: "right", color: "#7e22ce", fontWeight: 800 }}>{formatEuroFromCents(v.payToVendorCents)}</td>
+                            <td style={{ padding: "7px 4px", textAlign: "center" }}>
+                              <button
+                                type="button"
+                                onClick={() => toggleVendorPayout(v.vendor, v.payToVendorCents)}
+                                style={{
+                                  border: payout ? "1px solid #16a34a" : "1px solid #cbd5e1",
+                                  background: payout ? "#16a34a" : "#fff",
+                                  color: payout ? "#fff" : "#334155",
+                                  borderRadius: 999,
+                                  padding: "3px 9px",
+                                  fontSize: "0.7rem",
+                                  fontWeight: 700,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                {payout ? (bn ? "✓ পরিশোধিত" : "✓ Paid") : (bn ? "পেইড করুন" : "Mark Paid")}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      <tr style={{ borderTop: "2px solid #14532d", fontWeight: 800, background: "#dcfce7" }}>
+                        <td style={{ padding: "7px 4px", color: "#14532d" }}>{bn ? "মোট" : "Total"}</td>
+                        <td style={{ padding: "7px 4px", textAlign: "right" }}>{formatEuroFromCents(totalVendorGrossCents)}</td>
+                        <td style={{ padding: "7px 4px", textAlign: "right", color: "#b45309" }}>{formatEuroFromCents(totalVendorDiscCents)}</td>
+                        <td style={{ padding: "7px 4px", textAlign: "right" }}>{formatEuroFromCents(totalVendorNetCents)}</td>
+                        <td style={{ padding: "7px 4px", textAlign: "right", color: "#166534" }}>{formatEuroFromCents(totalVendorRecvCents)}</td>
+                        <td />
+                        <td style={{ padding: "7px 4px", textAlign: "right", color: "#1d4ed8" }}>{formatEuroFromCents(totalCommissionCents)}</td>
+                        <td style={{ padding: "7px 4px", textAlign: "right", color: "#7e22ce" }}>{formatEuroFromCents(totalPayToVendorsCents)}</td>
+                        <td />
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Quick Payment Reconciliation Queue */}
+            {finOrders.some(o => o.paymentStatus === "AWAITING_VERIFICATION") && (
+              <div style={{ background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 12, padding: 12, display: "grid", gap: 6 }}>
+                <h3 style={{ margin: 0, fontSize: "0.92rem", color: "#92400e" }}>
+                  {bn ? "পেমেন্ট যাচাইয়ের অপেক্ষায় (Confirm Paid)" : "Awaiting Payment Verification (Confirm Paid)"}
+                </h3>
+                {finOrders.filter(o => o.paymentStatus === "AWAITING_VERIFICATION").map(o => (
+                  <div key={o.id} style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "6px 0", borderTop: "1px solid #fde68a", fontSize: "0.82rem" }}>
+                    <span>
+                      <b>{o.orderNumber}</b> · {o.paymentMethod}
+                      {o.paymentRef ? ` · Ref: ${o.paymentRef}` : ""}
+                      <small style={{ color: "#78716c", marginLeft: 6 }}>{new Date(o.createdAt).toLocaleString()}</small>
+                    </span>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                      <b style={{ color: "#14532d" }}>{formatEuroFromCents(o.totalCents)}</b>
+                      <button type="button" className="button button-dark" style={{ fontSize: "0.72rem", padding: "4px 10px" }} onClick={() => markOrderVerifiedPaid(o.id)}>
+                        ✓ Confirm Paid
+                      </button>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         );
       })()}
