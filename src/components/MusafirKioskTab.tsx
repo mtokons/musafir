@@ -13,6 +13,7 @@ import { calculateLineTotalCents, calculateTaxCents, canUseCredit, formatEuroFro
 import { downloadKioskCsv } from "../lib/kiosk-csv";
 import { printKioskReceipt } from "../lib/kiosk-receipt";
 import { printKioskPaymentPoster } from "../lib/kiosk-payment-poster";
+import { printVendorPaymentInvoice } from "../lib/kiosk-vendor-invoice";
 import { deduplicateByIdempotencyKey, type KioskQueuedTx } from "../lib/kiosk-offline-db";
 
 type KioskSubTab = "pos" | "dashboard" | "products" | "members" | "credit" | "events" | "reports" | "finance" | "audit";
@@ -199,6 +200,19 @@ interface KioskExpense {
   createdAt: string;
 }
 
+interface KioskWastageItem {
+  id: string;
+  date: string; // YYYY-MM-DD
+  vendor: string;
+  productName: string;
+  type: "UNSOLD" | "WASTAGE" | "DAMAGED" | "RETURNED";
+  quantity: number;
+  unit: "pcs" | "g";
+  valueCents: number;
+  note?: string;
+  createdAt: string;
+}
+
 interface KioskAudit {
   id: string;
   actor: string;
@@ -356,7 +370,17 @@ export function MusafirKioskTab({
   // Finance & Accounting state (persisted in localStorage)
   const [defaultCommPct, setDefaultCommPct] = useState<number>(10);
   const [vendorCommPct, setVendorCommPct] = useState<Record<string, number>>({});
+  const [vendorAdjCents, setVendorAdjCents] = useState<Record<string, number>>({});
   const [vendorPayouts, setVendorPayouts] = useState<Record<string, { paidAt: string; amountCents: number }>>({});
+  const [wastageItems, setWastageItems] = useState<KioskWastageItem[]>([]);
+  const [wVendor, setWVendor] = useState("RDX");
+  const [wProduct, setWProduct] = useState("");
+  const [wType, setWType] = useState<"UNSOLD" | "WASTAGE" | "DAMAGED" | "RETURNED">("UNSOLD");
+  const [wQty, setWQty] = useState("1");
+  const [wUnit, setWUnit] = useState<"pcs" | "g">("pcs");
+  const [wValueEuro, setWValueEuro] = useState("0");
+  const [wNote, setWNote] = useState("");
+  const [showOrderEditor, setShowOrderEditor] = useState(false);
 
   const syncOrdersFromCloud = async (quiet = false) => {
     if (!isManager || !db || !isFirebaseConfigured || !online) return;
@@ -414,7 +438,9 @@ export function MusafirKioskTab({
     setSyncQueue(loadLS("musafir-kiosk-sync-queue", []));
     setDefaultCommPct(loadLS<number>("musafir-kiosk-default-comm-pct", 10));
     setVendorCommPct(loadLS<Record<string, number>>("musafir-kiosk-vendor-comm-pct", {}));
+    setVendorAdjCents(loadLS<Record<string, number>>("musafir-kiosk-vendor-adj-cents", {}));
     setVendorPayouts(loadLS<Record<string, { paidAt: string; amountCents: number }>>("musafir-kiosk-vendor-payouts", {}));
+    setWastageItems(loadLS<KioskWastageItem[]>("musafir-kiosk-wastage", []));
     const savedCfg = loadLS<Partial<KioskPayConfig>>("musafir-kiosk-pay-config", {});
     setPayConfig({
       ...DEFAULT_PAY_CONFIG,
@@ -2257,11 +2283,18 @@ export function MusafirKioskTab({
           netCents: number;
           receivedCents: number;
           pendingCents: number;
+          wastageCents: number;
+          wastageCount: number;
           commPct: number;
           commissionCents: number;
+          adjustmentCents: number;
           payToVendorCents: number;
+          salesMap: Map<string, { product: string; qty: number; unit: string; amountCents: number }>;
         }
-        const vMap = new Map<string, Omit<VendorAcc, "commPct" | "commissionCents" | "payToVendorCents">>();
+        const periodWastage = reportDate
+          ? wastageItems.filter(w => w.date === reportDate)
+          : wastageItems;
+        const vMap = new Map<string, Omit<VendorAcc, "commPct" | "commissionCents" | "adjustmentCents" | "payToVendorCents" | "wastageCents" | "wastageCount">>();
         finOrders.forEach(o => {
           const items = o.items || [];
           const orderSub = items.reduce((s, it) => s + (Number(it.lineTotalCents) || 0), 0);
@@ -2279,32 +2312,137 @@ export function MusafirKioskTab({
                   : 0;
             discRemaining -= lineDisc;
             const lineNet = Math.max(0, lineGross - lineDisc);
-            const acc = vMap.get(vName) ?? { vendor: vName, grossCents: 0, discountShareCents: 0, netCents: 0, receivedCents: 0, pendingCents: 0 };
+            const acc = vMap.get(vName) ?? { vendor: vName, grossCents: 0, discountShareCents: 0, netCents: 0, receivedCents: 0, pendingCents: 0, salesMap: new Map() };
             acc.grossCents += lineGross;
             acc.discountShareCents += lineDisc;
             acc.netCents += lineNet;
             if (o.paymentStatus === "PAID") acc.receivedCents += lineNet;
             else acc.pendingCents += lineNet;
+            const prodKey = item.batchLabel ? `${item.name} (${item.batchLabel})` : item.name;
+            const unit = item.qtyLabel?.endsWith("g") ? "g" : "pcs";
+            const sPrev = acc.salesMap.get(prodKey) ?? { product: prodKey, qty: 0, unit, amountCents: 0 };
+            sPrev.qty += Number(item.quantity) || 0;
+            sPrev.amountCents += lineGross;
+            acc.salesMap.set(prodKey, sPrev);
             vMap.set(vName, acc);
           });
+        });
+        periodWastage.forEach(w => {
+          if (!vMap.has(w.vendor)) {
+            vMap.set(w.vendor, { vendor: w.vendor, grossCents: 0, discountShareCents: 0, netCents: 0, receivedCents: 0, pendingCents: 0, salesMap: new Map() });
+          }
         });
 
         const vendorSettlements: VendorAcc[] = Array.from(vMap.values())
           .map(v => {
             const pct = Math.min(100, Math.max(0, vendorCommPct[v.vendor] ?? defaultCommPct));
             const commissionCents = Math.round((v.netCents * pct) / 100);
-            const payToVendorCents = Math.max(0, v.netCents - commissionCents);
-            return { ...v, commPct: pct, commissionCents, payToVendorCents };
+            const adjustmentCents = vendorAdjCents[`${dateSuffix}:${v.vendor}`] ?? 0;
+            const vWastage = periodWastage.filter(w => w.vendor === v.vendor);
+            const wastageCents = vWastage.reduce((s, w) => s + w.valueCents, 0);
+            const payToVendorCents = Math.max(0, v.netCents - commissionCents + adjustmentCents);
+            return { ...v, wastageCents, wastageCount: vWastage.length, commPct: pct, commissionCents, adjustmentCents, payToVendorCents };
           })
           .sort((a, b) => b.netCents - a.netCents);
 
         const totalCommissionCents = vendorSettlements.reduce((s, v) => s + v.commissionCents, 0);
+        const totalAdjCents = vendorSettlements.reduce((s, v) => s + v.adjustmentCents, 0);
+        const totalWastageCents = periodWastage.reduce((s, w) => s + w.valueCents, 0);
         const totalPayToVendorsCents = vendorSettlements.reduce((s, v) => s + v.payToVendorCents, 0);
         const totalVendorGrossCents = vendorSettlements.reduce((s, v) => s + v.grossCents, 0);
         const totalVendorDiscCents = vendorSettlements.reduce((s, v) => s + v.discountShareCents, 0);
         const totalVendorNetCents = vendorSettlements.reduce((s, v) => s + v.netCents, 0);
-        const totalVendorRecvCents = vendorSettlements.reduce((s, v) => s + v.receivedCents, 0);
         const netPlatformProfitCents = totalCommissionCents - finExpenseCents;
+
+        const knownVendors = Array.from(new Set([
+          "RDX", "Rashed", "Haider", "Haidan",
+          ...products.map(p => p.vendor || "").filter(Boolean),
+          ...vendorSettlements.map(v => v.vendor),
+        ]));
+
+        const updateOrderItemField = (orderId: string, itemIdx: number, patch: { lineTotalCents?: number; vendor?: string }) => {
+          const updated = orders.map(o => {
+            if (o.id !== orderId) return o;
+            const nextItems = o.items.map((it, i) => (i === itemIdx ? { ...it, ...patch } : it));
+            const nextSub = nextItems.reduce((s, it) => s + (Number(it.lineTotalCents) || 0), 0);
+            const nextDisc = Math.min(nextSub, Math.max(0, Number(o.discountCents) || 0));
+            const nextOrder: KioskOrder = {
+              ...o,
+              items: nextItems,
+              subtotalCents: nextSub,
+              discountCents: nextDisc,
+              totalCents: Math.max(0, nextSub - nextDisc),
+            };
+            if (db && isFirebaseConfigured && online) {
+              const cleanPayload = JSON.parse(JSON.stringify(nextOrder)) as Record<string, unknown>;
+              void setDoc(doc(db, "kioskOrders", nextOrder.idempotencyKey), {
+                ...cleanPayload,
+                syncedAt: new Date().toISOString(),
+              }).catch(() => {});
+            }
+            return nextOrder;
+          });
+          save("musafir-kiosk-orders", updated, setOrders);
+          log("FINANCE_ORDER_ADJUSTED", `Order ${orderId} item #${itemIdx + 1}`);
+        };
+
+        const addWastageItem = (e: FormEvent) => {
+          e.preventDefault();
+          const qty = Math.max(1, Math.round(Number(wQty) || 1));
+          const valCents = Math.max(0, Math.round((Number(wValueEuro) || 0) * 100));
+          if (!wProduct.trim()) return;
+          const entry: KioskWastageItem = {
+            id: `kw-${Date.now()}`,
+            date: reportDate || todayKey,
+            vendor: wVendor.trim() || "Unassigned",
+            productName: wProduct.trim(),
+            type: wType,
+            quantity: qty,
+            unit: wUnit,
+            valueCents: valCents,
+            note: wNote.trim() || undefined,
+            createdAt: new Date().toISOString(),
+          };
+          save("musafir-kiosk-wastage", [entry, ...wastageItems], setWastageItems);
+          log("WASTAGE_LOGGED", `${entry.vendor} · ${entry.productName} (${entry.quantity}${entry.unit}) ${entry.type}`);
+          setWProduct("");
+          setWQty("1");
+          setWValueEuro("0");
+          setWNote("");
+          notify(bn ? "✓ অবিক্রিত / ওয়েস্টেজ আইটেম সংরক্ষিত হয়েছে।" : "✓ Unsold / wastage item logged.");
+        };
+
+        const openVendorInvoice = (v: VendorAcc) => {
+          const payout = vendorPayouts[`${dateSuffix}:${v.vendor}`];
+          const vWastage = periodWastage.filter(w => w.vendor === v.vendor);
+          printVendorPaymentInvoice({
+            vendor: v.vendor,
+            periodLabel: reportDate || "All Dates",
+            invoiceNumber: `VINV-${dateSuffix.replace(/-/g, "")}-${v.vendor.replace(/[^A-Za-z0-9]/g, "").slice(0, 6).toUpperCase()}`,
+            issuedAt: new Date().toLocaleDateString(),
+            grossCents: v.grossCents,
+            discountCents: v.discountShareCents,
+            netCents: v.netCents,
+            receivedCents: v.receivedCents,
+            commPct: v.commPct,
+            commissionCents: v.commissionCents,
+            adjustmentCents: v.adjustmentCents,
+            payableCents: v.payToVendorCents,
+            paidStatus: payout ? `PAID (${payout.paidAt.slice(0, 10)})` : "UNPAID",
+            salesLines: Array.from(v.salesMap.values()).map(s => ({
+              product: s.product,
+              qtyLabel: `${s.qty} ${s.unit}`,
+              amountCents: s.amountCents,
+            })),
+            wastageLines: vWastage.map(w => ({
+              product: w.productName,
+              type: w.type,
+              qtyLabel: `${w.quantity} ${w.unit}`,
+              valueCents: w.valueCents,
+              note: w.note,
+            })),
+          });
+        };
 
         const financeCsvRows = vendorSettlements.map(v => {
           const payoutKey = `${dateSuffix}:${v.vendor}`;
@@ -2486,39 +2624,53 @@ export function MusafirKioskTab({
               )}
             </div>
 
-            {/* Vendor Settlement, Platform Commission & Payout Table */}
+            {/* Payable & Receivable Vendor Settlement Table (Commission + Adj + Wastage + Invoice PDF) */}
             <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 12, padding: 12, display: "grid", gap: 8 }}>
-              <h3 style={{ margin: 0, fontSize: "0.95rem", color: "#14532d" }}>
-                {bn ? "ভেন্ডর কমিশন ও পেমেন্ট সেটেলমেন্ট (গোপন)" : "Vendor Commission & Payout Settlement (Private)"}
-              </h3>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+                <h3 style={{ margin: 0, fontSize: "0.95rem", color: "#14532d" }}>
+                  {bn ? "ভেন্ডর প্রদেয় ও প্রাপ্য হিসাব (Payable & Receivable)" : "Vendor Payable & Receivable Table (Private)"}
+                </h3>
+                <button
+                  type="button"
+                  className="button admin-secondary"
+                  style={{ padding: "4px 10px", fontSize: "0.74rem" }}
+                  onClick={() => setShowOrderEditor(!showOrderEditor)}
+                >
+                  <Edit3 size={13} /> {showOrderEditor ? (bn ? "এডিটর বন্ধ করুন" : "Hide Sales Editor") : (bn ? "বিক্রয় / ভেন্ডর এডিট করুন" : "Edit Sales / Vendor")}
+                </button>
+              </div>
               {vendorSettlements.length === 0 ? (
                 <small style={{ color: "#57534e" }}>{bn ? "এই তারিখে কোনো ভেন্ডর বিক্রি নেই।" : "No vendor sales for this period."}</small>
               ) : (
                 <div style={{ overflowX: "auto" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.81rem" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem" }}>
                     <thead>
                       <tr style={{ borderBottom: "1.5px solid #86efac", textAlign: "left", color: "#14532d" }}>
                         <th style={{ padding: "6px 4px" }}>{bn ? "ভেন্ডর" : "Vendor"}</th>
-                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "Gross" : "Gross"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "right" }}>Gross</th>
                         <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "ডিসকাউন্ট" : "Disc"}</th>
                         <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "নিট" : "Net"}</th>
-                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "প্রাপ্ত" : "Received"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "অবিক্রিত/ওয়েস্টেজ" : "Unsold/Waste"}</th>
                         <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "কমিশন %" : "Comm %"}</th>
-                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "কমিশন €" : "Comm €"}</th>
-                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "ভেন্ডরকে দিন" : "Pay Vendor"}</th>
-                        <th style={{ padding: "6px 4px", textAlign: "center" }}>{bn ? "স্ট্যাটাস" : "Payout"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "প্রাপ্য (Comm)" : "Receivable"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "সমন্বয় €" : "Adj €"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "right" }}>{bn ? "প্রদেয় (Payable)" : "Payable"}</th>
+                        <th style={{ padding: "6px 4px", textAlign: "center" }}>{bn ? "অ্যাকশন" : "Payout / PDF"}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {vendorSettlements.map(v => {
                         const payout = vendorPayouts[`${dateSuffix}:${v.vendor}`];
+                        const adjKey = `${dateSuffix}:${v.vendor}`;
                         return (
                           <tr key={v.vendor} style={{ borderBottom: "1px solid #dcfce7" }}>
                             <td style={{ padding: "7px 4px", fontWeight: 800, color: "#14532d" }}>{v.vendor}</td>
                             <td style={{ padding: "7px 4px", textAlign: "right" }}>{formatEuroFromCents(v.grossCents)}</td>
                             <td style={{ padding: "7px 4px", textAlign: "right", color: "#b45309" }}>{formatEuroFromCents(v.discountShareCents)}</td>
                             <td style={{ padding: "7px 4px", textAlign: "right", fontWeight: 700 }}>{formatEuroFromCents(v.netCents)}</td>
-                            <td style={{ padding: "7px 4px", textAlign: "right", color: "#166534" }}>{formatEuroFromCents(v.receivedCents)}</td>
+                            <td style={{ padding: "7px 4px", textAlign: "right", color: v.wastageCents > 0 ? "#b91c1c" : "#78716c" }}>
+                              {v.wastageCount > 0 ? `${formatEuroFromCents(v.wastageCents)} (${v.wastageCount})` : "—"}
+                            </td>
                             <td style={{ padding: "7px 4px", textAlign: "right" }}>
                               <input
                                 type="number"
@@ -2530,12 +2682,25 @@ export function MusafirKioskTab({
                                   const nextPct = Math.min(100, Math.max(0, Number(e.target.value) || 0));
                                   save("musafir-kiosk-vendor-comm-pct", { ...vendorCommPct, [v.vendor]: nextPct }, setVendorCommPct);
                                 }}
-                                style={{ width: 52, padding: "2px 4px", borderRadius: 5, border: "1px solid #86efac", textAlign: "right", fontWeight: 700, background: "#fff" }}
+                                style={{ width: 50, padding: "2px 4px", borderRadius: 5, border: "1px solid #86efac", textAlign: "right", fontWeight: 700, background: "#fff" }}
                               />
                             </td>
                             <td style={{ padding: "7px 4px", textAlign: "right", color: "#1d4ed8", fontWeight: 700 }}>{formatEuroFromCents(v.commissionCents)}</td>
+                            <td style={{ padding: "7px 4px", textAlign: "right" }}>
+                              <input
+                                type="number"
+                                step={0.5}
+                                value={(v.adjustmentCents / 100).toString()}
+                                onChange={e => {
+                                  const nextCents = Math.round((Number(e.target.value) || 0) * 100);
+                                  save("musafir-kiosk-vendor-adj-cents", { ...vendorAdjCents, [adjKey]: nextCents }, setVendorAdjCents);
+                                }}
+                                style={{ width: 58, padding: "2px 4px", borderRadius: 5, border: "1px solid #d6cbb5", textAlign: "right", fontWeight: 700, background: "#fff" }}
+                                title="Manual +/- adjustment in EUR"
+                              />
+                            </td>
                             <td style={{ padding: "7px 4px", textAlign: "right", color: "#7e22ce", fontWeight: 800 }}>{formatEuroFromCents(v.payToVendorCents)}</td>
-                            <td style={{ padding: "7px 4px", textAlign: "center" }}>
+                            <td style={{ padding: "7px 4px", textAlign: "center", whiteSpace: "nowrap" }}>
                               <button
                                 type="button"
                                 onClick={() => toggleVendorPayout(v.vendor, v.payToVendorCents)}
@@ -2544,13 +2709,33 @@ export function MusafirKioskTab({
                                   background: payout ? "#16a34a" : "#fff",
                                   color: payout ? "#fff" : "#334155",
                                   borderRadius: 999,
-                                  padding: "3px 9px",
-                                  fontSize: "0.7rem",
+                                  padding: "3px 8px",
+                                  fontSize: "0.68rem",
                                   fontWeight: 700,
                                   cursor: "pointer",
+                                  marginRight: 4,
                                 }}
                               >
-                                {payout ? (bn ? "✓ পরিশোধিত" : "✓ Paid") : (bn ? "পেইড করুন" : "Mark Paid")}
+                                {payout ? (bn ? "✓ পেইড" : "✓ Paid") : (bn ? "পেইড" : "Mark Paid")}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openVendorInvoice(v)}
+                                style={{
+                                  border: "1px solid #14532d",
+                                  background: "#fff",
+                                  color: "#14532d",
+                                  borderRadius: 999,
+                                  padding: "3px 8px",
+                                  fontSize: "0.68rem",
+                                  fontWeight: 700,
+                                  cursor: "pointer",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 3,
+                                }}
+                              >
+                                <Printer size={11} /> Invoice
                               </button>
                             </td>
                           </tr>
@@ -2561,14 +2746,134 @@ export function MusafirKioskTab({
                         <td style={{ padding: "7px 4px", textAlign: "right" }}>{formatEuroFromCents(totalVendorGrossCents)}</td>
                         <td style={{ padding: "7px 4px", textAlign: "right", color: "#b45309" }}>{formatEuroFromCents(totalVendorDiscCents)}</td>
                         <td style={{ padding: "7px 4px", textAlign: "right" }}>{formatEuroFromCents(totalVendorNetCents)}</td>
-                        <td style={{ padding: "7px 4px", textAlign: "right", color: "#166534" }}>{formatEuroFromCents(totalVendorRecvCents)}</td>
+                        <td style={{ padding: "7px 4px", textAlign: "right", color: "#b91c1c" }}>{formatEuroFromCents(totalWastageCents)}</td>
                         <td />
                         <td style={{ padding: "7px 4px", textAlign: "right", color: "#1d4ed8" }}>{formatEuroFromCents(totalCommissionCents)}</td>
+                        <td style={{ padding: "7px 4px", textAlign: "right" }}>{formatEuroFromCents(totalAdjCents)}</td>
                         <td style={{ padding: "7px 4px", textAlign: "right", color: "#7e22ce" }}>{formatEuroFromCents(totalPayToVendorsCents)}</td>
                         <td />
                       </tr>
                     </tbody>
                   </table>
+                </div>
+              )}
+            </div>
+
+            {/* Editable Sales Amount & Vendor Name per Order Line */}
+            {showOrderEditor && (
+              <div style={{ background: "#fff", border: "1.5px solid #cbd5e1", borderRadius: 12, padding: 12, display: "grid", gap: 8 }}>
+                <h3 style={{ margin: 0, fontSize: "0.92rem", color: "#0f172a" }}>
+                  {bn ? "বিক্রয় মূল্য ও ভেন্ডর নাম এডিট / সমন্বয় করুন" : "Edit & Adjust Sales Amount & Vendor Name"}
+                </h3>
+                <datalist id="kiosk-vendor-options">
+                  {knownVendors.map(vn => <option key={vn} value={vn} />)}
+                </datalist>
+                {finOrders.length === 0 ? (
+                  <small style={{ color: "#78716c" }}>No orders to edit for this date.</small>
+                ) : (
+                  <div style={{ overflowX: "auto", maxHeight: 320, overflowY: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.78rem" }}>
+                      <thead>
+                        <tr style={{ borderBottom: "1.5px solid #cbd5e1", textAlign: "left", color: "#334155" }}>
+                          <th style={{ padding: "5px 4px" }}>Order #</th>
+                          <th style={{ padding: "5px 4px" }}>Product (Qty)</th>
+                          <th style={{ padding: "5px 4px" }}>Vendor</th>
+                          <th style={{ padding: "5px 4px", textAlign: "right" }}>Actual Sales (€)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {finOrders.flatMap(o =>
+                          (o.items || []).map((it, idx) => {
+                            const pMatch = products.find(p => p.id === it.productId);
+                            const vVal = it.vendor || pMatch?.vendor || "";
+                            return (
+                              <tr key={`${o.id}-${idx}`} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                                <td style={{ padding: "5px 4px", fontWeight: 700 }}>{o.orderNumber}</td>
+                                <td style={{ padding: "5px 4px" }}>{it.name} <small style={{ color: "#64748b" }}>({it.qtyLabel})</small></td>
+                                <td style={{ padding: "5px 4px" }}>
+                                  <input
+                                    list="kiosk-vendor-options"
+                                    value={vVal}
+                                    onChange={e => updateOrderItemField(o.id, idx, { vendor: e.target.value })}
+                                    placeholder="Vendor"
+                                    style={{ width: 110, padding: "3px 6px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: "0.76rem" }}
+                                  />
+                                </td>
+                                <td style={{ padding: "5px 4px", textAlign: "right" }}>
+                                  <input
+                                    type="number"
+                                    step={0.1}
+                                    min={0}
+                                    value={((Number(it.lineTotalCents) || 0) / 100).toFixed(2)}
+                                    onChange={e => updateOrderItemField(o.id, idx, { lineTotalCents: Math.max(0, Math.round((Number(e.target.value) || 0) * 100)) })}
+                                    style={{ width: 76, padding: "3px 6px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: "0.76rem", textAlign: "right", fontWeight: 700 }}
+                                  />
+                                </td>
+                              </tr>
+                            );
+                          }),
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Unsold & Wastage Items Tracker */}
+            <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 12, padding: 12, display: "grid", gap: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+                <h3 style={{ margin: 0, fontSize: "0.95rem", color: "#991b1b" }}>
+                  {bn ? "অবিক্রিত ও ওয়েস্টেজ আইটেম (Unsold / Wastage)" : "Unsold & Wastage Items"}
+                </h3>
+                <b style={{ color: "#991b1b", fontSize: "0.86rem" }}>
+                  {bn ? "মোট:" : "Total:"} {formatEuroFromCents(totalWastageCents)} ({periodWastage.length})
+                </b>
+              </div>
+              <form onSubmit={addWastageItem} style={{ display: "grid", gap: 6, gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))" }}>
+                <input list="kiosk-vendor-options" value={wVendor} onChange={e => setWVendor(e.target.value)} placeholder="Vendor" required style={{ padding: "6px 8px", borderRadius: 8, border: "1px solid #fca5a5", background: "#fff", fontSize: "0.8rem" }} />
+                <input value={wProduct} onChange={e => setWProduct(e.target.value)} placeholder={bn ? "পণ্যের নাম" : "Product name"} required style={{ padding: "6px 8px", borderRadius: 8, border: "1px solid #fca5a5", background: "#fff", fontSize: "0.8rem" }} />
+                <select value={wType} onChange={e => setWType(e.target.value as KioskWastageItem["type"])} style={{ padding: "6px 8px", borderRadius: 8, border: "1px solid #fca5a5", background: "#fff", fontSize: "0.8rem" }}>
+                  <option value="UNSOLD">Unsold</option>
+                  <option value="WASTAGE">Wastage</option>
+                  <option value="DAMAGED">Damaged</option>
+                  <option value="RETURNED">Returned</option>
+                </select>
+                <div style={{ display: "flex", gap: 4 }}>
+                  <input type="number" min={1} value={wQty} onChange={e => setWQty(e.target.value)} placeholder="Qty" style={{ width: "60%", padding: "6px", borderRadius: 8, border: "1px solid #fca5a5", background: "#fff", fontSize: "0.8rem" }} />
+                  <select value={wUnit} onChange={e => setWUnit(e.target.value as "pcs" | "g")} style={{ width: "40%", padding: "6px 2px", borderRadius: 8, border: "1px solid #fca5a5", background: "#fff", fontSize: "0.78rem" }}>
+                    <option value="pcs">pcs</option>
+                    <option value="g">g</option>
+                  </select>
+                </div>
+                <input type="number" min={0} step={0.5} value={wValueEuro} onChange={e => setWValueEuro(e.target.value)} placeholder="Value €" style={{ padding: "6px 8px", borderRadius: 8, border: "1px solid #fca5a5", background: "#fff", fontSize: "0.8rem" }} />
+                <input value={wNote} onChange={e => setWNote(e.target.value)} placeholder="Note (optional)" style={{ padding: "6px 8px", borderRadius: 8, border: "1px solid #fca5a5", background: "#fff", fontSize: "0.8rem" }} />
+                <button type="submit" className="button button-dark" style={{ background: "#991b1b", fontSize: "0.78rem", padding: "6px 10px" }}>
+                  <Plus size={13} /> {bn ? "যোগ" : "Add"}
+                </button>
+              </form>
+              {periodWastage.length > 0 && (
+                <div style={{ display: "grid", gap: 4, fontSize: "0.8rem" }}>
+                  {periodWastage.map(w => (
+                    <div key={w.id} style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 6, background: "#fff", border: "1px solid #fecaca", borderRadius: 8, padding: "6px 10px" }}>
+                      <span>
+                        <b style={{ color: "#991b1b" }}>[{w.type}]</b> <b>{w.productName}</b> ({w.quantity} {w.unit}) · Vendor: <b>{w.vendor}</b>
+                        {w.note ? ` · ${w.note}` : ""}
+                        <small style={{ color: "#78716c", marginLeft: 6 }}>{w.date}</small>
+                      </span>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                        <b style={{ color: "#991b1b" }}>{formatEuroFromCents(w.valueCents)}</b>
+                        <button
+                          type="button"
+                          className="icon-danger"
+                          onClick={() => save("musafir-kiosk-wastage", wastageItems.filter(x => x.id !== w.id), setWastageItems)}
+                          title="Remove"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </span>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
