@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Download, FileText, Printer, Search } from "lucide-react";
 import { useApp } from "../context";
 import type { CommunityOrder } from "../types";
@@ -20,12 +20,42 @@ interface CustomerFinRow {
   cancelledCents: number;
 }
 
+interface VendorPayRecord {
+  paidCents: number;
+  note: string;
+}
+
+const VENDOR_PAY_LS_KEY = "musafir-customer-vendor-payments";
+
 export function CustomerFinanceReport({ onOpenDoc }: { onOpenDoc: (order: CommunityOrder) => void }) {
   const { orders, locale } = useApp();
   const bn = locale === "bn";
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "DUE" | "PAID">("ALL");
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  const [vendorPays, setVendorPays] = useState<Record<string, VendorPayRecord>>({});
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(VENDOR_PAY_LS_KEY);
+      if (raw) setVendorPays(JSON.parse(raw) as Record<string, VendorPayRecord>);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const updateVendorPay = (key: string, patch: Partial<VendorPayRecord>) => {
+    setVendorPays(prev => {
+      const cur = prev[key] ?? { paidCents: 0, note: "" };
+      const next = { ...prev, [key]: { ...cur, ...patch } };
+      try {
+        localStorage.setItem(VENDOR_PAY_LS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const rows = useMemo<CustomerFinRow[]>(() => {
     const map = new Map<string, CustomerFinRow>();
@@ -71,20 +101,26 @@ export function CustomerFinanceReport({ onOpenDoc }: { onOpenDoc: (order: Commun
   const grandPaidCents = filtered.reduce((s, r) => s + r.paidCents, 0);
   const grandPendingCents = filtered.reduce((s, r) => s + r.pendingCents, 0);
   const grandCancelledCents = filtered.reduce((s, r) => s + r.cancelledCents, 0);
+  const grandPaidToVendorCents = filtered.reduce((s, r) => s + (vendorPays[r.key]?.paidCents ?? 0), 0);
 
   const exportCsv = () => {
     downloadKioskCsv(
       "musafir-customer-finance-report.csv",
-      ["Customer", "Phone", "Orders", "Total EUR", "Paid EUR", "Pending Due EUR", "Cancelled EUR"],
-      filtered.map(r => [
-        r.name,
-        r.phone,
-        String(r.orders.length),
-        (r.totalCents / 100).toFixed(2),
-        (r.paidCents / 100).toFixed(2),
-        (r.pendingCents / 100).toFixed(2),
-        (r.cancelledCents / 100).toFixed(2),
-      ]),
+      ["Customer", "Phone", "Orders", "Total EUR", "Paid EUR", "Pending Due EUR", "Cancelled EUR", "Paid to Vendor EUR", "Vendor Payment Note"],
+      filtered.map(r => {
+        const vp = vendorPays[r.key] ?? { paidCents: 0, note: "" };
+        return [
+          r.name,
+          r.phone,
+          String(r.orders.length),
+          (r.totalCents / 100).toFixed(2),
+          (r.paidCents / 100).toFixed(2),
+          (r.pendingCents / 100).toFixed(2),
+          (r.cancelledCents / 100).toFixed(2),
+          (vp.paidCents / 100).toFixed(2),
+          vp.note,
+        ];
+      }),
     );
   };
 
@@ -157,6 +193,10 @@ export function CustomerFinanceReport({ onOpenDoc }: { onOpenDoc: (order: Commun
           <small style={{ color: "#991b1b" }}>{bn ? "মোট বকেয়া" : "Pending / Due"}</small>
           <b style={{ display: "block", fontSize: "1.1rem", color: "#b91c1c" }}>{euro(grandPendingCents)}</b>
         </div>
+        <div style={{ background: "#faf5ff", border: "1px solid #d8b4fe", borderRadius: 10, padding: "8px 10px" }}>
+          <small style={{ color: "#6b21a8" }}>{bn ? "ভেন্ডরকে পরিশোধিত" : "Paid to Vendor"}</small>
+          <b style={{ display: "block", fontSize: "1.1rem", color: "#7e22ce" }}>{euro(grandPaidToVendorCents)}</b>
+        </div>
         <div style={{ background: "#f8fafc", border: "1px solid #cbd5e1", borderRadius: 10, padding: "8px 10px" }}>
           <small style={{ color: "#475569" }}>{bn ? "বাতিল" : "Cancelled"}</small>
           <b style={{ display: "block", fontSize: "1.1rem", color: "#64748b" }}>{euro(grandCancelledCents)}</b>
@@ -175,12 +215,20 @@ export function CustomerFinanceReport({ onOpenDoc }: { onOpenDoc: (order: Commun
                 <th style={{ padding: "7px 6px", textAlign: "right" }}>{bn ? "মোট" : "Total"}</th>
                 <th style={{ padding: "7px 6px", textAlign: "right" }}>{bn ? "পরিশোধিত" : "Paid"}</th>
                 <th style={{ padding: "7px 6px", textAlign: "right" }}>{bn ? "বকেয়া" : "Due"}</th>
+                <th style={{ padding: "7px 6px", minWidth: 165 }}>{bn ? "ভেন্ডরকে পরিশোধ ও নোট" : "Paid to Vendor & Note"}</th>
                 <th style={{ padding: "7px 6px", textAlign: "center" }}>{bn ? "ইনভয়েস" : "Invoice"}</th>
               </tr>
             </thead>
             <tbody>
               {filtered.map(r => {
                 const isOpen = expandedKey === r.key;
+                const vp = vendorPays[r.key] ?? { paidCents: 0, note: "" };
+                const vpStatus =
+                  vp.paidCents >= r.totalCents && r.totalCents > 0
+                    ? { label: bn ? "পরিশোধিত" : "Paid", bg: "#dcfce7", fg: "#166534" }
+                    : vp.paidCents > 0
+                      ? { label: bn ? "আংশিক" : "Partial", bg: "#fef3c7", fg: "#92400e" }
+                      : { label: bn ? "বাকি" : "Unpaid", bg: "#f1f5f9", fg: "#64748b" };
                 return (
                   <Fragment key={r.key}>
                     <tr style={{ borderBottom: "1px solid #e7e0d2" }}>
@@ -203,6 +251,41 @@ export function CustomerFinanceReport({ onOpenDoc }: { onOpenDoc: (order: Commun
                       <td style={{ padding: "7px 6px", textAlign: "right", color: r.pendingCents > 0 ? "#b91c1c" : "#166534", fontWeight: 800 }}>
                         {euro(r.pendingCents)}
                       </td>
+                      <td style={{ padding: "6px 6px" }}>
+                        <div style={{ display: "grid", gap: 4 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                            <input
+                              key={`${r.key}-vp-${vp.paidCents}`}
+                              type="number"
+                              min={0}
+                              step={0.5}
+                              defaultValue={(vp.paidCents / 100).toFixed(2)}
+                              onBlur={e => {
+                                const nextCents = Math.max(0, Math.round((Number(e.target.value) || 0) * 100));
+                                if (nextCents !== vp.paidCents) updateVendorPay(r.key, { paidCents: nextCents });
+                              }}
+                              onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+                              style={{ width: 74, padding: "3px 6px", borderRadius: 6, border: "1px solid #d8b4fe", textAlign: "right", fontWeight: 700, color: "#6b21a8", background: "#fff", fontSize: "0.78rem" }}
+                              title="Amount paid to vendor (€)"
+                            />
+                            <span style={{ fontSize: "0.66rem", fontWeight: 800, background: vpStatus.bg, color: vpStatus.fg, borderRadius: 999, padding: "1px 6px", whiteSpace: "nowrap" }}>
+                              {vpStatus.label}
+                            </span>
+                          </div>
+                          <input
+                            key={`${r.key}-vn-${vp.note}`}
+                            type="text"
+                            defaultValue={vp.note}
+                            placeholder={bn ? "নোট (যেমন: আংশিক পেইড…)" : "Note (e.g. partial paid...)"}
+                            onBlur={e => {
+                              const nextNote = e.target.value.trim();
+                              if (nextNote !== vp.note) updateVendorPay(r.key, { note: nextNote });
+                            }}
+                            onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+                            style={{ width: "100%", minWidth: 140, padding: "3px 6px", borderRadius: 6, border: "1px solid #cbd5e1", background: "#fff", fontSize: "0.72rem" }}
+                          />
+                        </div>
+                      </td>
                       <td style={{ padding: "7px 6px", textAlign: "center", whiteSpace: "nowrap" }}>
                         <button
                           type="button"
@@ -216,7 +299,7 @@ export function CustomerFinanceReport({ onOpenDoc }: { onOpenDoc: (order: Commun
                     </tr>
                     {isOpen && (
                       <tr key={`${r.key}-detail`} style={{ background: "#faf8f5" }}>
-                        <td colSpan={6} style={{ padding: "8px 14px" }}>
+                        <td colSpan={7} style={{ padding: "8px 14px" }}>
                           <div style={{ display: "grid", gap: 5 }}>
                             {r.orders.map(o => (
                               <div key={o.id} style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 6, fontSize: "0.78rem", borderBottom: "1px dashed #d6cbb5", paddingBottom: 4 }}>
@@ -244,6 +327,7 @@ export function CustomerFinanceReport({ onOpenDoc }: { onOpenDoc: (order: Commun
                 <td style={{ padding: "7px 6px", textAlign: "right" }}>{euro(grandTotalCents)}</td>
                 <td style={{ padding: "7px 6px", textAlign: "right", color: "#166534" }}>{euro(grandPaidCents)}</td>
                 <td style={{ padding: "7px 6px", textAlign: "right", color: "#b91c1c" }}>{euro(grandPendingCents)}</td>
+                <td style={{ padding: "7px 6px", color: "#7e22ce" }}>{euro(grandPaidToVendorCents)}</td>
                 <td />
               </tr>
             </tbody>
