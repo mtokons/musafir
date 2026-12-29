@@ -31,6 +31,7 @@ import { DayWiseSummaryPanel } from "./DayWiseSummaryPanel";
 import { OrderDocumentsModal } from "./OrderDocuments";
 import { OrderEditModal } from "./OrderEditModal";
 import { DayWiseCustomerDelivery } from "./DayWiseCustomerDelivery";
+import { CustomerFinanceReport } from "./CustomerFinanceReport";
 import type { CommunityOrder } from "../types";
 
 type AdminTab =
@@ -613,6 +614,7 @@ export function AdminCenter({
           {/* TAB: INVOICES & FINANCE */}
           {activeTab === "finance" && (
             <div className="ac-light-wrap" style={{ display: "grid", gap: 16 }}>
+              <CustomerFinanceReport onOpenDoc={order => setDocOrder(order)} />
               <SalesMonitor />
               <div className="admin-side" style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))" }}>
                 <section className="data-card">
