@@ -14,6 +14,7 @@ import { downloadKioskCsv } from "../lib/kiosk-csv";
 import { printKioskReceipt } from "../lib/kiosk-receipt";
 import { printKioskPaymentPoster } from "../lib/kiosk-payment-poster";
 import { printVendorPaymentInvoice } from "../lib/kiosk-vendor-invoice";
+import { matchStatementToOrders, parseStatementCsv, type ParsedStatementTx, type StatementSource } from "../lib/kiosk-statement-match";
 import { deduplicateByIdempotencyKey, type KioskQueuedTx } from "../lib/kiosk-offline-db";
 
 type KioskSubTab = "pos" | "dashboard" | "products" | "members" | "credit" | "events" | "reports" | "finance" | "audit";
@@ -381,6 +382,7 @@ export function MusafirKioskTab({
   const [wValueEuro, setWValueEuro] = useState("0");
   const [wNote, setWNote] = useState("");
   const [showOrderEditor, setShowOrderEditor] = useState(false);
+  const [statementTxs, setStatementTxs] = useState<ParsedStatementTx[]>([]);
 
   const syncOrdersFromCloud = async (quiet = false) => {
     if (!isManager || !db || !isFirebaseConfigured || !online) return;
@@ -822,13 +824,61 @@ export function MusafirKioskTab({
   };
 
   const markOrderVerifiedPaid = (orderId: string) => {
-    save(
-      "musafir-kiosk-orders",
-      orders.map(o => (o.id === orderId ? { ...o, paymentStatus: "PAID" as const } : o)),
-      setOrders,
-    );
+    const nextOrders = orders.map(o => (o.id === orderId ? { ...o, paymentStatus: "PAID" as const } : o));
+    save("musafir-kiosk-orders", nextOrders, setOrders);
+    const updated = nextOrders.find(o => o.id === orderId);
+    if (updated && db && isFirebaseConfigured && online) {
+      const cleanPayload = JSON.parse(JSON.stringify(updated)) as Record<string, unknown>;
+      void setDoc(doc(db, "kioskOrders", updated.idempotencyKey), {
+        ...cleanPayload,
+        syncedAt: new Date().toISOString(),
+      }).catch(() => {});
+    }
     log("PAYMENT_VERIFIED", orderId);
     notify(bn ? "✓ পেমেন্ট ভেরিফাই ও PAID হিসেবে চিহ্নিত হয়েছে।" : "✓ Payment verified & marked PAID.");
+  };
+
+  const confirmMultipleOrdersPaid = (orderIds: string[]) => {
+    if (!orderIds.length) return;
+    const idSet = new Set(orderIds);
+    const nextOrders = orders.map(o => (idSet.has(o.id) ? { ...o, paymentStatus: "PAID" as const } : o));
+    save("musafir-kiosk-orders", nextOrders, setOrders);
+    const fs = db;
+    if (fs && isFirebaseConfigured && online) {
+      nextOrders.filter(o => idSet.has(o.id)).forEach(updated => {
+        const cleanPayload = JSON.parse(JSON.stringify(updated)) as Record<string, unknown>;
+        void setDoc(doc(fs, "kioskOrders", updated.idempotencyKey), {
+          ...cleanPayload,
+          syncedAt: new Date().toISOString(),
+        }).catch(() => {});
+      });
+    }
+    log("PAYMENT_BATCH_VERIFIED", `${orderIds.length} orders`);
+    notify(bn ? `✓ ${orderIds.length}টি অর্ডার PAID হিসেবে নিশ্চিত হয়েছে।` : `✓ Confirmed ${orderIds.length} matched order(s) PAID.`);
+  };
+
+  const handleStatementFile = async (file: File | undefined, source: StatementSource) => {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseStatementCsv(text, source);
+      if (!parsed.length) {
+        notify(
+          bn
+            ? `${source} CSV-তে কোনো প্রাপ্ত EUR পেমেন্ট পাওয়া যায়নি।`
+            : `No incoming EUR payments found in ${source} CSV.`,
+        );
+        return;
+      }
+      setStatementTxs(prev => [...parsed, ...prev.filter(x => x.source !== source)]);
+      notify(
+        bn
+          ? `✓ ${source} CSV থেকে ${parsed.length}টি পেমেন্ট লোড হয়েছে।`
+          : `✓ Imported ${parsed.length} incoming EUR payment(s) from ${source} CSV.`,
+      );
+    } catch {
+      notify(bn ? "CSV ফাইল পড়া যায়নি।" : "Could not read CSV file.");
+    }
   };
 
   const buildOrderBillQrText = (o: KioskOrder) =>
@@ -2877,6 +2927,124 @@ export function MusafirKioskTab({
                 </div>
               )}
             </div>
+
+            {/* PayPal & Bank CSV Import / Auto-Match */}
+            {(() => {
+              const matchRows = statementTxs.length ? matchStatementToOrders(statementTxs, finOrders) : [];
+              const matchedCount = matchRows.filter(r => r.status === "MATCHED_REF" || r.status === "MATCHED_AMOUNT").length;
+              const mismatchCount = matchRows.filter(r => r.status === "AMOUNT_MISMATCH").length;
+              const unmatchedCount = matchRows.filter(r => r.status === "UNMATCHED_TX").length;
+              const unconfirmedMatchedIds = matchRows
+                .filter(r => (r.status === "MATCHED_REF" || r.status === "MATCHED_AMOUNT") && r.order && r.order.paymentStatus !== "PAID")
+                .map(r => r.order!.id);
+
+              return (
+                <div style={{ background: "#eff6ff", border: "1.5px solid #93c5fd", borderRadius: 12, padding: 12, display: "grid", gap: 10 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                    <div>
+                      <h3 style={{ margin: 0, fontSize: "0.95rem", color: "#1e3a8a" }}>
+                        {bn ? "PayPal ও ব্যাংক CSV ইমপোর্ট / অটো-ম্যাচ" : "PayPal & Bank CSV Import / Auto-Match"}
+                      </h3>
+                      <small style={{ color: "#1e40af" }}>
+                        {bn
+                          ? "PayPal (Activity → Statements → CSV) অথবা Revolut ব্যাংক CSV আপলোড করে অর্ডারের সাথে মিলান।"
+                          : "Upload PayPal CSV or Revolut/Bank CSV statement to auto-match EUR payments by Bill # or exact amount."}
+                      </small>
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                      <label className="button button-dark" style={{ background: "#005ea6", fontSize: "0.75rem", padding: "6px 11px", cursor: "pointer" }}>
+                        <Download size={13} /> {bn ? "PayPal CSV" : "Import PayPal CSV"}
+                        <input type="file" accept=".csv,text/csv" style={{ display: "none" }} onChange={e => { void handleStatementFile(e.target.files?.[0], "PAYPAL"); e.target.value = ""; }} />
+                      </label>
+                      <label className="button button-dark" style={{ background: "#14532d", fontSize: "0.75rem", padding: "6px 11px", cursor: "pointer" }}>
+                        <Download size={13} /> {bn ? "ব্যাংক CSV" : "Import Bank CSV"}
+                        <input type="file" accept=".csv,text/csv" style={{ display: "none" }} onChange={e => { void handleStatementFile(e.target.files?.[0], "BANK"); e.target.value = ""; }} />
+                      </label>
+                      {statementTxs.length > 0 && (
+                        <button type="button" className="button admin-secondary" style={{ fontSize: "0.74rem", padding: "6px 10px" }} onClick={() => setStatementTxs([])}>
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {matchRows.length > 0 && (
+                    <>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between", fontSize: "0.78rem" }}>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                          <span style={{ background: "#dcfce7", color: "#166534", borderRadius: 999, padding: "2px 10px", fontWeight: 700 }}>✓ Matched: {matchedCount}</span>
+                          <span style={{ background: "#fef3c7", color: "#92400e", borderRadius: 999, padding: "2px 10px", fontWeight: 700 }}>⚠ Mismatch: {mismatchCount}</span>
+                          <span style={{ background: "#fee2e2", color: "#991b1b", borderRadius: 999, padding: "2px 10px", fontWeight: 700 }}>? Unmatched: {unmatchedCount}</span>
+                        </div>
+                        {unconfirmedMatchedIds.length > 0 && (
+                          <button type="button" className="button button-dark" style={{ fontSize: "0.74rem", padding: "5px 12px" }} onClick={() => confirmMultipleOrdersPaid(unconfirmedMatchedIds)}>
+                            ✓ Confirm All Matched ({unconfirmedMatchedIds.length})
+                          </button>
+                        )}
+                      </div>
+
+                      <div style={{ overflowX: "auto", maxHeight: 300, overflowY: "auto", background: "#fff", borderRadius: 10, border: "1px solid #bfdbfe" }}>
+                        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.78rem" }}>
+                          <thead>
+                            <tr style={{ borderBottom: "1.5px solid #93c5fd", textAlign: "left", color: "#1e3a8a", background: "#f8fafc" }}>
+                              <th style={{ padding: "6px 6px" }}>Src</th>
+                              <th style={{ padding: "6px 6px" }}>Date</th>
+                              <th style={{ padding: "6px 6px" }}>Sender / Note</th>
+                              <th style={{ padding: "6px 6px", textAlign: "right" }}>Received</th>
+                              <th style={{ padding: "6px 6px" }}>Matched Order</th>
+                              <th style={{ padding: "6px 6px", textAlign: "center" }}>Status / Action</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {matchRows.map(row => {
+                              const alreadyPaid = row.order?.paymentStatus === "PAID";
+                              return (
+                                <tr key={row.tx.id} style={{ borderBottom: "1px solid #e2e8f0" }}>
+                                  <td style={{ padding: "6px 6px", fontWeight: 800, color: row.tx.source === "PAYPAL" ? "#005ea6" : "#14532d" }}>{row.tx.source}</td>
+                                  <td style={{ padding: "6px 6px", whiteSpace: "nowrap" }}>{row.tx.date}</td>
+                                  <td style={{ padding: "6px 6px" }}>
+                                    <b>{row.tx.sender || "—"}</b>
+                                    {row.tx.note && <div style={{ fontSize: "0.7rem", color: "#64748b" }}>{row.tx.note.slice(0, 70)}</div>}
+                                  </td>
+                                  <td style={{ padding: "6px 6px", textAlign: "right", fontWeight: 800, color: "#14532d" }}>{formatEuroFromCents(row.tx.amountCents)}</td>
+                                  <td style={{ padding: "6px 6px" }}>
+                                    {row.order ? (
+                                      <span>
+                                        <b>{row.order.orderNumber}</b> ({formatEuroFromCents(row.order.totalCents)})
+                                        {row.status === "AMOUNT_MISMATCH" && (
+                                          <small style={{ display: "block", color: "#b45309", fontWeight: 700 }}>
+                                            Diff: {row.diffCents && row.diffCents > 0 ? "+" : ""}{formatEuroFromCents(row.diffCents ?? 0)}
+                                          </small>
+                                        )}
+                                      </span>
+                                    ) : (
+                                      <span style={{ color: "#94a3b8" }}>No match</span>
+                                    )}
+                                  </td>
+                                  <td style={{ padding: "6px 6px", textAlign: "center", whiteSpace: "nowrap" }}>
+                                    {row.order ? (
+                                      alreadyPaid ? (
+                                        <span style={{ fontSize: "0.7rem", fontWeight: 800, color: "#166534", background: "#dcfce7", padding: "2px 8px", borderRadius: 999 }}>✓ PAID</span>
+                                      ) : (
+                                        <button type="button" className="button button-dark" style={{ fontSize: "0.68rem", padding: "3px 9px" }} onClick={() => markOrderVerifiedPaid(row.order!.id)}>
+                                          {row.status === "AMOUNT_MISMATCH" ? "Force Paid" : "✓ Confirm Paid"}
+                                        </button>
+                                      )
+                                    ) : (
+                                      <span style={{ fontSize: "0.68rem", fontWeight: 700, color: "#991b1b", background: "#fee2e2", padding: "2px 7px", borderRadius: 999 }}>Unmatched</span>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Quick Payment Reconciliation Queue */}
             {finOrders.some(o => o.paymentStatus === "AWAITING_VERIFICATION") && (
