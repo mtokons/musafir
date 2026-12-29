@@ -844,11 +844,44 @@ export function MusafirKioskTab({
     }
   };
 
+  const saveOriginalBackupIfMissing = () => {
+    if (typeof window === "undefined") return;
+    try {
+      if (!localStorage.getItem("musafir-kiosk-orders-original-backup")) {
+        localStorage.setItem("musafir-kiosk-orders-original-backup", JSON.stringify(orders));
+      }
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const restoreOriginalOrders = () => {
+    if (typeof window === "undefined") return;
+    const raw = localStorage.getItem("musafir-kiosk-orders-original-backup");
+    if (!raw) {
+      notify(bn ? "কোনো পূর্বের ব্যাকআপ পাওয়া যায়নি। 'Sync Cloud' চাপুন।" : "No original backup found yet. Click 'Sync Cloud' to reload from Firestore.");
+      return;
+    }
+    if (!window.confirm(bn ? "সব Qty এবং মূল্য আগের আসল অবস্থায় ফিরিয়ে আনবেন?" : "Restore all order quantities and amounts back to the original backup before editing?")) return;
+    try {
+      const orig = JSON.parse(raw) as KioskOrder[];
+      if (Array.isArray(orig) && orig.length > 0) {
+        save("musafir-kiosk-orders", orig, setOrders);
+        orig.forEach(o => syncOrderToCloud(o));
+        log("ORDERS_RESTORED_BACKUP", `${orig.length} orders restored`);
+        notify(bn ? `✓ ${orig.length}টি অর্ডার আসল অবস্থায় ফিরে এসেছে।` : `✓ Restored ${orig.length} original order(s).`);
+      }
+    } catch {
+      notify(bn ? "ব্যাকআপ রিস্টোর করা যায়নি।" : "Could not restore backup.");
+    }
+  };
+
   const updateOrderLineItem = (
     orderId: string,
     itemIdx: number,
     patch: { name?: string; vendor?: string; quantity?: number; lineTotalCents?: number },
   ) => {
+    saveOriginalBackupIfMissing();
     const updated = orders.map(o => {
       if (o.id !== orderId) return o;
       const nextItems = o.items.map((it, i) => {
@@ -2241,57 +2274,97 @@ export function MusafirKioskTab({
           });
           if (!matches.length) return;
 
+          // Save untouched backup BEFORE first edit
+          saveOriginalBackupIfMissing();
+
           const currentTotalQty = matches.reduce((s, m) => s + m.qty, 0);
           const currentTotalCents = matches.reduce((s, m) => s + m.lineCents, 0);
-          const matchByKey = new Map<string, { orderId: string; itemIdx: number }>();
-          matches.forEach(m => matchByKey.set(`${m.orderId}:${m.itemIdx}`, m));
 
+          // Exact deterministic delta map — NEVER touches unrelated products or rescales unaffected lines
+          const qtyOverride = new Map<string, number>();
+          const centsOverride = new Map<string, number>();
+
+          if (patch.totalQty !== undefined && patch.totalQty !== currentTotalQty) {
+            const targetQty = Math.max(matches.length, Math.round(patch.totalQty));
+            let delta = targetQty - currentTotalQty;
+            if (delta > 0) {
+              // Increase only the first matching line
+              const m = matches[0];
+              qtyOverride.set(`${m.orderId}:${m.itemIdx}`, m.qty + delta);
+            } else if (delta < 0) {
+              // Decrease line-by-line keeping each line >= 1
+              for (const m of matches) {
+                if (delta === 0) break;
+                const canReduce = Math.max(0, m.qty - 1);
+                if (canReduce === 0) continue;
+                const take = Math.min(canReduce, Math.abs(delta));
+                qtyOverride.set(`${m.orderId}:${m.itemIdx}`, m.qty - take);
+                delta += take;
+              }
+            }
+          }
+
+          if (patch.revenueCents !== undefined && patch.revenueCents !== currentTotalCents) {
+            const targetCents = Math.max(0, Math.round(patch.revenueCents));
+            let delta = targetCents - currentTotalCents;
+            if (delta > 0) {
+              const m = matches[0];
+              centsOverride.set(`${m.orderId}:${m.itemIdx}`, m.lineCents + delta);
+            } else if (delta < 0) {
+              for (const m of matches) {
+                if (delta === 0) break;
+                const take = Math.min(m.lineCents, Math.abs(delta));
+                centsOverride.set(`${m.orderId}:${m.itemIdx}`, m.lineCents - take);
+                delta += take;
+              }
+            }
+          }
+
+          const vendorMatchKeys = new Set(matches.map(m => `${m.orderId}:${m.itemIdx}`));
           const updated = orders.map(o => {
-            const hasMatch = (o.items || []).some((_, idx) => matchByKey.has(`${o.id}:${idx}`));
+            const hasMatch = (o.items || []).some((_, idx) => vendorMatchKeys.has(`${o.id}:${idx}`));
             if (!hasMatch) return o;
+            let orderTouched = false;
             const nextItems = (o.items || []).map((it, idx) => {
-              if (!matchByKey.has(`${o.id}:${idx}`)) return it;
+              const k = `${o.id}:${idx}`;
+              if (!vendorMatchKeys.has(k)) return it;
               const unit = it.qtyLabel?.endsWith("g") ? "g" : "pcs";
-              let nextQty = Number(it.quantity) || 1;
+              const oldQty = Number(it.quantity) || 1;
+              let nextQty = oldQty;
               let nextCents = Number(it.lineTotalCents) || 0;
-              const isPrimary = matches[0].orderId === o.id && matches[0].itemIdx === idx;
+              let nextVendor = it.vendor;
 
-              if (patch.totalQty !== undefined && patch.totalQty !== currentTotalQty) {
-                const targetQty = Math.max(1, Math.round(patch.totalQty));
-                if (matches.length === 1) {
-                  nextQty = targetQty;
-                } else if (isPrimary && matches[0].qty + (targetQty - currentTotalQty) >= 1) {
-                  nextQty = matches[0].qty + (targetQty - currentTotalQty);
-                } else if (currentTotalQty > 0) {
-                  nextQty = Math.max(1, Math.round((nextQty * targetQty) / currentTotalQty));
-                }
+              if (qtyOverride.has(k)) {
+                nextQty = qtyOverride.get(k)!;
+                orderTouched = true;
                 const pMatch = products.find(p => p.id === it.productId);
                 if (pMatch) {
                   nextCents = calculateLineTotalCents(pMatch.sellingPriceCents, pMatch.pricingStepQty, nextQty);
-                } else if ((Number(it.quantity) || 0) > 0) {
-                  nextCents = Math.round(((Number(it.lineTotalCents) || 0) * nextQty) / (Number(it.quantity) || 1));
+                } else if (oldQty > 0) {
+                  nextCents = Math.round(((Number(it.lineTotalCents) || 0) * nextQty) / oldQty);
                 }
               }
 
-              if (patch.revenueCents !== undefined && patch.revenueCents !== currentTotalCents) {
-                const targetCents = Math.max(0, Math.round(patch.revenueCents));
-                if (matches.length === 1) {
-                  nextCents = targetCents;
-                } else if (isPrimary && matches[0].lineCents + (targetCents - currentTotalCents) >= 0) {
-                  nextCents = matches[0].lineCents + (targetCents - currentTotalCents);
-                } else if (currentTotalCents > 0) {
-                  nextCents = Math.max(0, Math.round((nextCents * targetCents) / currentTotalCents));
-                }
+              if (centsOverride.has(k)) {
+                nextCents = centsOverride.get(k)!;
+                orderTouched = true;
               }
 
+              if (patch.vendor !== undefined) {
+                nextVendor = patch.vendor;
+                orderTouched = true;
+              }
+
+              if (!orderTouched) return it;
               return {
                 ...it,
-                ...(patch.vendor !== undefined ? { vendor: patch.vendor } : {}),
+                ...(nextVendor !== undefined ? { vendor: nextVendor } : {}),
                 quantity: nextQty,
                 qtyLabel: `${nextQty} ${unit}`,
                 lineTotalCents: nextCents,
               };
             });
+            if (!orderTouched) return o;
             const nextSub = nextItems.reduce((s, it) => s + (Number(it.lineTotalCents) || 0), 0);
             const nextDisc = Math.min(nextSub, Math.max(0, Number(o.discountCents) || 0));
             const nextOrder: KioskOrder = {
@@ -2307,7 +2380,7 @@ export function MusafirKioskTab({
 
           save("musafir-kiosk-orders", updated, setOrders);
           log("PRODUCT_REPORT_EDITED", `${prodKey} (${reportDate || "All"})`);
-          notify(bn ? `✓ "${prodKey}" আপডেট হয়েছে — সব টেবিল সিংক হয়েছে।` : `✓ Updated "${prodKey}" — all tables synced.`);
+          notify(bn ? `✓ "${prodKey}" আপডেট হয়েছে — অন্য কোনো পণ্য পরিবর্তন হয়নি।` : `✓ Updated "${prodKey}" — no other products touched.`);
         };
 
         const reportVendorOptions = Array.from(new Set([
@@ -2461,6 +2534,9 @@ export function MusafirKioskTab({
                 </button>
                 <button type="button" className="button admin-secondary" disabled={!online || refreshingCloud} onClick={() => void syncOrdersFromCloud(false)}>
                   <RefreshCw size={14} /> {refreshingCloud ? "Syncing..." : (bn ? "ক্লাউড সিংক" : "Sync Cloud")}
+                </button>
+                <button type="button" className="button admin-secondary" onClick={restoreOriginalOrders} title="Restore pre-edit original quantities and amounts">
+                  <RotateCcw size={14} /> {bn ? "আসল মান ফিরান" : "Restore Original"}
                 </button>
                 <button type="button" className="button admin-secondary" onClick={() => printKioskPaymentPoster(payConfig)}>
                   <Printer size={14} /> {bn ? "QR PDF" : "QR PDF"}
@@ -3075,6 +3151,9 @@ export function MusafirKioskTab({
                 </label>
                 <button type="button" className="button admin-secondary" disabled={!online || refreshingCloud} onClick={() => void syncOrdersFromCloud(false)}>
                   <RefreshCw size={14} /> {refreshingCloud ? "Syncing..." : (bn ? "ক্লাউড সিংক" : "Sync Cloud")}
+                </button>
+                <button type="button" className="button admin-secondary" onClick={restoreOriginalOrders} title="Restore pre-edit original quantities and amounts">
+                  <RotateCcw size={14} /> {bn ? "আসল মান ফিরান" : "Restore Original"}
                 </button>
                 <button
                   type="button"
