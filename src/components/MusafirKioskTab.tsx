@@ -382,6 +382,7 @@ export function MusafirKioskTab({
   const [wValueEuro, setWValueEuro] = useState("0");
   const [wNote, setWNote] = useState("");
   const [showOrderEditor, setShowOrderEditor] = useState(false);
+  const [showReportEditor, setShowReportEditor] = useState(false);
   const [statementTxs, setStatementTxs] = useState<ParsedStatementTx[]>([]);
 
   const syncOrdersFromCloud = async (quiet = false) => {
@@ -821,6 +822,88 @@ export function MusafirKioskTab({
     setVerifiedMember(found);
     setVerifyMsg(bn ? "✓ সদস্য যাচাই সম্পন্ন হয়েছে!" : "✓ Member verified!");
     notify(bn ? `✓ ${found.fullName} যাচাই হয়েছে!` : `✓ Verified: ${found.fullName}`);
+  };
+
+  const syncOrderToCloud = (order: KioskOrder) => {
+    const fs = db;
+    if (fs && isFirebaseConfigured && online) {
+      const cleanPayload = JSON.parse(JSON.stringify(order)) as Record<string, unknown>;
+      void setDoc(doc(fs, "kioskOrders", order.idempotencyKey), {
+        ...cleanPayload,
+        syncedAt: new Date().toISOString(),
+      }).catch(() => {});
+    }
+  };
+
+  const updateOrderLineItem = (
+    orderId: string,
+    itemIdx: number,
+    patch: { name?: string; vendor?: string; quantity?: number; lineTotalCents?: number },
+  ) => {
+    const updated = orders.map(o => {
+      if (o.id !== orderId) return o;
+      const nextItems = o.items.map((it, i) => {
+        if (i !== itemIdx) return it;
+        const unit = it.qtyLabel?.endsWith("g") ? "g" : "pcs";
+        const nextQty = patch.quantity !== undefined ? Math.max(1, Math.round(patch.quantity)) : it.quantity;
+        let nextLineTotal = it.lineTotalCents;
+        if (patch.lineTotalCents !== undefined) {
+          nextLineTotal = Math.max(0, Math.round(patch.lineTotalCents));
+        } else if (patch.quantity !== undefined) {
+          const pMatch = products.find(p => p.id === it.productId);
+          if (pMatch) {
+            nextLineTotal = calculateLineTotalCents(pMatch.sellingPriceCents, pMatch.pricingStepQty, nextQty);
+          } else if (it.quantity > 0) {
+            nextLineTotal = Math.round((it.lineTotalCents * nextQty) / it.quantity);
+          }
+        }
+        return {
+          ...it,
+          ...(patch.name !== undefined ? { name: patch.name } : {}),
+          ...(patch.vendor !== undefined ? { vendor: patch.vendor } : {}),
+          quantity: nextQty,
+          qtyLabel: `${nextQty} ${unit}`,
+          lineTotalCents: nextLineTotal,
+        };
+      });
+      const nextSub = nextItems.reduce((s, it) => s + (Number(it.lineTotalCents) || 0), 0);
+      const nextDisc = Math.min(nextSub, Math.max(0, Number(o.discountCents) || 0));
+      const nextOrder: KioskOrder = {
+        ...o,
+        items: nextItems,
+        subtotalCents: nextSub,
+        discountCents: nextDisc,
+        totalCents: Math.max(0, nextSub - nextDisc),
+      };
+      syncOrderToCloud(nextOrder);
+      return nextOrder;
+    });
+    save("musafir-kiosk-orders", updated, setOrders);
+    log("SALES_LINE_EDITED", `Order ${orderId} item #${itemIdx + 1}`);
+  };
+
+  const deleteOrderLineItem = (orderId: string, itemIdx: number) => {
+    const target = orders.find(o => o.id === orderId);
+    if (!target || !target.items[itemIdx]) return;
+    if (!window.confirm(bn ? `"${target.items[itemIdx].name}" লাইনটি মুছে ফেলবেন?` : `Remove "${target.items[itemIdx].name}" from ${target.orderNumber}?`)) return;
+    const nextOrders = orders.map(o => {
+      if (o.id !== orderId) return o;
+      const nextItems = o.items.filter((_, i) => i !== itemIdx);
+      const nextSub = nextItems.reduce((s, it) => s + (Number(it.lineTotalCents) || 0), 0);
+      const nextDisc = Math.min(nextSub, Math.max(0, Number(o.discountCents) || 0));
+      const nextOrder: KioskOrder = {
+        ...o,
+        items: nextItems,
+        subtotalCents: nextSub,
+        discountCents: nextDisc,
+        totalCents: Math.max(0, nextSub - nextDisc),
+      };
+      syncOrderToCloud(nextOrder);
+      return nextOrder;
+    });
+    save("musafir-kiosk-orders", nextOrders, setOrders);
+    log("SALES_LINE_REMOVED", `${target.orderNumber} item #${itemIdx + 1}`);
+    notify(bn ? "✓ লাইনটি মুছে সব টেবিল আপডেট করা হয়েছে।" : "✓ Line removed & all tables updated.");
   };
 
   const markOrderVerifiedPaid = (orderId: string) => {
@@ -2144,6 +2227,9 @@ export function MusafirKioskTab({
                 </small>
               </div>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button type="button" className="button button-dark" style={{ background: showReportEditor ? "#b48a3e" : "#14532d" }} onClick={() => setShowReportEditor(!showReportEditor)}>
+                  <Edit3 size={14} /> {showReportEditor ? (bn ? "এডিটর বন্ধ" : "Close Editor") : (bn ? "বিক্রয় / Qty / ভেন্ডর এডিট" : "Edit Qty / Vendor")}
+                </button>
                 <button type="button" className="button admin-secondary" disabled={!online || refreshingCloud} onClick={() => void syncOrdersFromCloud(false)}>
                   <RefreshCw size={14} /> {refreshingCloud ? "Syncing..." : (bn ? "ক্লাউড সিংক" : "Sync Cloud")}
                 </button>
@@ -2248,6 +2334,105 @@ export function MusafirKioskTab({
                 </div>
               )}
             </div>
+            {/* Inline Editable Daily Sales Lines (updates ALL tables & Firestore live) */}
+            {showReportEditor && (() => {
+              const allKnownVendors = Array.from(new Set([
+                "RDX", "Rashed", "Haider", "Haidan",
+                ...products.map(p => p.vendor || "").filter(Boolean),
+                ...vendorRows.map(v => v.vendor),
+              ]));
+              return (
+                <div style={{ background: "#fff", border: "1.5px solid #14532d", borderRadius: 12, padding: 12, display: "grid", gap: 8 }}>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: "0.94rem", color: "#14532d" }}>
+                      {bn ? "দৈনিক বিক্রয় এডিট (পণ্য, পরিমাণ, ভেন্ডর ও মূল্য)" : "Editable Daily Sales Lines (Product, Qty, Vendor & Amount)"}
+                    </h3>
+                    <small style={{ color: "#57534e" }}>
+                      {bn
+                        ? "যেকোনো পরিবর্তন সাথে সাথে Product Report, Vendor Report, Finance & Accounting এবং Firestore-এ আপডেট হবে।"
+                        : "Every change immediately recalculates Product Report, Vendor Report, Finance & Accounting, Invoices, CSVs, and syncs to Firestore."}
+                    </small>
+                  </div>
+                  <datalist id="kiosk-report-vendors">
+                    {allKnownVendors.map(vn => <option key={vn} value={vn} />)}
+                  </datalist>
+                  {reportOrders.length === 0 ? (
+                    <small style={{ color: "#78716c" }}>No orders to edit for this date.</small>
+                  ) : (
+                    <div style={{ overflowX: "auto", maxHeight: 360, overflowY: "auto" }}>
+                      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.78rem" }}>
+                        <thead>
+                          <tr style={{ borderBottom: "1.5px solid #14532d", textAlign: "left", color: "#14532d", background: "#f0fdf4" }}>
+                            <th style={{ padding: "6px 5px" }}>Order #</th>
+                            <th style={{ padding: "6px 5px" }}>Product Name</th>
+                            <th style={{ padding: "6px 5px", textAlign: "right" }}>Qty</th>
+                            <th style={{ padding: "6px 5px" }}>Vendor</th>
+                            <th style={{ padding: "6px 5px", textAlign: "right" }}>Amount (€)</th>
+                            <th style={{ padding: "6px 5px", width: 32 }} />
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {reportOrders.flatMap(o =>
+                            (o.items || []).map((it, idx) => {
+                              const pMatch = products.find(p => p.id === it.productId);
+                              const vVal = it.vendor || pMatch?.vendor || "";
+                              const unit = it.qtyLabel?.endsWith("g") ? "g" : "pcs";
+                              return (
+                                <tr key={`${o.id}-${idx}`} style={{ borderBottom: "1px solid #e7e0d2" }}>
+                                  <td style={{ padding: "5px 5px", fontWeight: 700, whiteSpace: "nowrap" }}>{o.orderNumber}</td>
+                                  <td style={{ padding: "5px 5px" }}>
+                                    <input
+                                      value={it.name}
+                                      onChange={e => updateOrderLineItem(o.id, idx, { name: e.target.value })}
+                                      style={{ width: "100%", minWidth: 120, padding: "3px 6px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: "0.76rem", fontWeight: 600 }}
+                                    />
+                                  </td>
+                                  <td style={{ padding: "5px 5px", textAlign: "right", whiteSpace: "nowrap" }}>
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      value={it.quantity}
+                                      onChange={e => updateOrderLineItem(o.id, idx, { quantity: Number(e.target.value) || 1 })}
+                                      style={{ width: 62, padding: "3px 5px", borderRadius: 6, border: "1px solid #14532d", fontSize: "0.76rem", textAlign: "right", fontWeight: 700 }}
+                                    />{" "}
+                                    <small style={{ color: "#57534e", fontWeight: 700 }}>{unit}</small>
+                                  </td>
+                                  <td style={{ padding: "5px 5px" }}>
+                                    <input
+                                      list="kiosk-report-vendors"
+                                      value={vVal}
+                                      onChange={e => updateOrderLineItem(o.id, idx, { vendor: e.target.value })}
+                                      placeholder="Vendor"
+                                      style={{ width: 102, padding: "3px 6px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: "0.76rem" }}
+                                    />
+                                  </td>
+                                  <td style={{ padding: "5px 5px", textAlign: "right" }}>
+                                    <input
+                                      type="number"
+                                      step={0.1}
+                                      min={0}
+                                      value={((Number(it.lineTotalCents) || 0) / 100).toFixed(2)}
+                                      onChange={e => updateOrderLineItem(o.id, idx, { lineTotalCents: Math.max(0, Math.round((Number(e.target.value) || 0) * 100)) })}
+                                      style={{ width: 72, padding: "3px 6px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: "0.76rem", textAlign: "right", fontWeight: 700 }}
+                                    />
+                                  </td>
+                                  <td style={{ padding: "5px 4px", textAlign: "center" }}>
+                                    <button type="button" className="icon-danger" onClick={() => deleteOrderLineItem(o.id, idx)} title="Remove line">
+                                      <Trash2 size={13} />
+                                    </button>
+                                  </td>
+                                </tr>
+                              );
+                            }),
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             <div style={{ background: "#faf8f5", border: "1px solid #e7e0d2", borderRadius: 12, padding: 12, display: "grid", gap: 8 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <h3 style={{ margin: 0, fontSize: "0.95rem", color: "#14532d" }}>
