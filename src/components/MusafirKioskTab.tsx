@@ -2217,6 +2217,96 @@ export function MusafirKioskTab({
           (p.revenueCents / 100).toFixed(2),
         ]);
 
+        const applyProductSummaryEdit = (
+          prodKey: string,
+          patch: { vendor?: string; totalQty?: number; revenueCents?: number },
+        ) => {
+          const matches: { orderId: string; itemIdx: number; qty: number; lineCents: number; productId: string }[] = [];
+          reportOrders.forEach(o => {
+            (o.items || []).forEach((it, idx) => {
+              const key = it.batchLabel ? `${it.name} (${it.batchLabel})` : it.name;
+              if (key === prodKey) {
+                matches.push({ orderId: o.id, itemIdx: idx, qty: Number(it.quantity) || 0, lineCents: Number(it.lineTotalCents) || 0, productId: it.productId });
+              }
+            });
+          });
+          if (!matches.length) return;
+
+          const currentTotalQty = matches.reduce((s, m) => s + m.qty, 0);
+          const currentTotalCents = matches.reduce((s, m) => s + m.lineCents, 0);
+          const matchByKey = new Map<string, { orderId: string; itemIdx: number }>();
+          matches.forEach(m => matchByKey.set(`${m.orderId}:${m.itemIdx}`, m));
+
+          const updated = orders.map(o => {
+            const hasMatch = (o.items || []).some((_, idx) => matchByKey.has(`${o.id}:${idx}`));
+            if (!hasMatch) return o;
+            const nextItems = (o.items || []).map((it, idx) => {
+              if (!matchByKey.has(`${o.id}:${idx}`)) return it;
+              const unit = it.qtyLabel?.endsWith("g") ? "g" : "pcs";
+              let nextQty = Number(it.quantity) || 1;
+              let nextCents = Number(it.lineTotalCents) || 0;
+              const isPrimary = matches[0].orderId === o.id && matches[0].itemIdx === idx;
+
+              if (patch.totalQty !== undefined && patch.totalQty !== currentTotalQty) {
+                const targetQty = Math.max(1, Math.round(patch.totalQty));
+                if (matches.length === 1) {
+                  nextQty = targetQty;
+                } else if (isPrimary && matches[0].qty + (targetQty - currentTotalQty) >= 1) {
+                  nextQty = matches[0].qty + (targetQty - currentTotalQty);
+                } else if (currentTotalQty > 0) {
+                  nextQty = Math.max(1, Math.round((nextQty * targetQty) / currentTotalQty));
+                }
+                const pMatch = products.find(p => p.id === it.productId);
+                if (pMatch) {
+                  nextCents = calculateLineTotalCents(pMatch.sellingPriceCents, pMatch.pricingStepQty, nextQty);
+                } else if ((Number(it.quantity) || 0) > 0) {
+                  nextCents = Math.round(((Number(it.lineTotalCents) || 0) * nextQty) / (Number(it.quantity) || 1));
+                }
+              }
+
+              if (patch.revenueCents !== undefined && patch.revenueCents !== currentTotalCents) {
+                const targetCents = Math.max(0, Math.round(patch.revenueCents));
+                if (matches.length === 1) {
+                  nextCents = targetCents;
+                } else if (isPrimary && matches[0].lineCents + (targetCents - currentTotalCents) >= 0) {
+                  nextCents = matches[0].lineCents + (targetCents - currentTotalCents);
+                } else if (currentTotalCents > 0) {
+                  nextCents = Math.max(0, Math.round((nextCents * targetCents) / currentTotalCents));
+                }
+              }
+
+              return {
+                ...it,
+                ...(patch.vendor !== undefined ? { vendor: patch.vendor } : {}),
+                quantity: nextQty,
+                qtyLabel: `${nextQty} ${unit}`,
+                lineTotalCents: nextCents,
+              };
+            });
+            const nextSub = nextItems.reduce((s, it) => s + (Number(it.lineTotalCents) || 0), 0);
+            const nextDisc = Math.min(nextSub, Math.max(0, Number(o.discountCents) || 0));
+            const nextOrder: KioskOrder = {
+              ...o,
+              items: nextItems,
+              subtotalCents: nextSub,
+              discountCents: nextDisc,
+              totalCents: Math.max(0, nextSub - nextDisc),
+            };
+            syncOrderToCloud(nextOrder);
+            return nextOrder;
+          });
+
+          save("musafir-kiosk-orders", updated, setOrders);
+          log("PRODUCT_REPORT_EDITED", `${prodKey} (${reportDate || "All"})`);
+          notify(bn ? `✓ "${prodKey}" আপডেট হয়েছে — সব টেবিল সিংক হয়েছে।` : `✓ Updated "${prodKey}" — all tables synced.`);
+        };
+
+        const reportVendorOptions = Array.from(new Set([
+          "RDX", "Rashed", "Haider", "Haidan",
+          ...products.map(p => p.vendor || "").filter(Boolean),
+          ...vendorRows.map(v => v.vendor),
+        ]));
+
         return (
           <section className="data-card" style={{ display: "grid", gap: 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
@@ -2316,21 +2406,78 @@ export function MusafirKioskTab({
                       </tr>
                     </thead>
                     <tbody>
-                      {productRows.map(p => (
-                        <tr key={p.name} style={{ borderBottom: "1px solid #dcfce7" }}>
-                          <td style={{ padding: "7px 4px", fontWeight: 700 }}>{p.name}</td>
-                          <td style={{ padding: "7px 4px", textAlign: "right" }}>{p.totalQty} {p.unit}</td>
-                          <td style={{ padding: "7px 4px", textAlign: "right" }}>{p.orderCount}</td>
-                          <td style={{ padding: "7px 4px", color: "#57534e" }}>{Array.from(p.vendors).join(", ")}</td>
-                          <td style={{ padding: "7px 4px", textAlign: "right", fontWeight: 800, color: "#14532d" }}>{formatEuroFromCents(p.revenueCents)}</td>
-                        </tr>
-                      ))}
+                      {productRows.map(p => {
+                        const vendorStr = Array.from(p.vendors).join(", ");
+                        return (
+                          <tr key={p.name} style={{ borderBottom: "1px solid #dcfce7" }}>
+                            <td style={{ padding: "6px 4px", fontWeight: 700 }}>{p.name}</td>
+                            <td style={{ padding: "6px 4px", textAlign: "right", whiteSpace: "nowrap" }}>
+                              <input
+                                key={`${p.name}-qty-${p.totalQty}-${dateSuffix}`}
+                                type="number"
+                                min={1}
+                                defaultValue={p.totalQty}
+                                onBlur={e => {
+                                  const nextQty = Math.round(Number(e.target.value));
+                                  if (Number.isFinite(nextQty) && nextQty >= 1 && nextQty !== p.totalQty) {
+                                    applyProductSummaryEdit(p.name, { totalQty: nextQty });
+                                  }
+                                }}
+                                onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+                                style={{ width: 64, padding: "3px 6px", borderRadius: 6, border: "1px solid #86efac", textAlign: "right", fontWeight: 700, background: "#fff", fontSize: "0.82rem" }}
+                              />{" "}
+                              <small style={{ color: "#57534e", fontWeight: 700 }}>{p.unit}</small>
+                            </td>
+                            <td style={{ padding: "6px 4px", textAlign: "right" }}>{p.orderCount}</td>
+                            <td style={{ padding: "6px 4px" }}>
+                              <input
+                                key={`${p.name}-v-${vendorStr}-${dateSuffix}`}
+                                list="kiosk-product-vendors"
+                                defaultValue={vendorStr}
+                                onBlur={e => {
+                                  const nextVendor = e.target.value.trim();
+                                  if (nextVendor && nextVendor !== vendorStr) {
+                                    applyProductSummaryEdit(p.name, { vendor: nextVendor });
+                                  }
+                                }}
+                                onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+                                style={{ width: 112, padding: "3px 6px", borderRadius: 6, border: "1px solid #86efac", background: "#fff", fontSize: "0.8rem" }}
+                              />
+                            </td>
+                            <td style={{ padding: "6px 4px", textAlign: "right", whiteSpace: "nowrap" }}>
+                              <input
+                                key={`${p.name}-rev-${p.revenueCents}-${dateSuffix}`}
+                                type="number"
+                                min={0}
+                                step={0.1}
+                                defaultValue={(p.revenueCents / 100).toFixed(2)}
+                                onBlur={e => {
+                                  const nextCents = Math.round((Number(e.target.value) || 0) * 100);
+                                  if (nextCents >= 0 && nextCents !== p.revenueCents) {
+                                    applyProductSummaryEdit(p.name, { revenueCents: nextCents });
+                                  }
+                                }}
+                                onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+                                style={{ width: 78, padding: "3px 6px", borderRadius: 6, border: "1px solid #14532d", textAlign: "right", fontWeight: 800, color: "#14532d", background: "#fff", fontSize: "0.82rem" }}
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
                       <tr style={{ borderTop: "2px solid #14532d", fontWeight: 800, background: "#dcfce7" }}>
                         <td colSpan={4} style={{ padding: "7px 4px", color: "#14532d" }}>{bn ? "মোট (সব পণ্য)" : "Total (All Products)"}</td>
                         <td style={{ padding: "7px 4px", textAlign: "right", color: "#14532d" }}>{formatEuroFromCents(productTotalCents)}</td>
                       </tr>
                     </tbody>
                   </table>
+                  <datalist id="kiosk-product-vendors">
+                    {reportVendorOptions.map(vn => <option key={vn} value={vn} />)}
+                  </datalist>
+                  <small style={{ display: "block", marginTop: 6, color: "#166534", fontSize: "0.72rem" }}>
+                    {bn
+                      ? "💡 পরিমাণ, ভেন্ডর বা বিক্রয় (€) সরাসরি পরিবর্তন করে বাইরে ক্লিক করুন বা Enter চাপুন — সব টেবিল ও Firestore সাথে সাথে আপডেট হবে।"
+                      : "💡 Edit Qty, Vendor, or Revenue (€) directly and press Enter or click outside — all tables & Firestore update automatically."}
+                  </small>
                 </div>
               )}
             </div>
