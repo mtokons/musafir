@@ -383,6 +383,15 @@ export function MusafirKioskTab({
   const [wNote, setWNote] = useState("");
   const [showOrderEditor, setShowOrderEditor] = useState(false);
   const [showReportEditor, setShowReportEditor] = useState(false);
+  const [bulkFromVendor, setBulkFromVendor] = useState("__ALL__");
+  const [bulkToVendor, setBulkToVendor] = useState("RDX");
+  const [bulkTargetEuro, setBulkTargetEuro] = useState("");
+  const [bulkProdName, setBulkProdName] = useState("");
+  const [bulkProdVendor, setBulkProdVendor] = useState("RDX");
+  const [bulkProdQty, setBulkProdQty] = useState("1");
+  const [bulkProdUnit, setBulkProdUnit] = useState<"pcs" | "g">("pcs");
+  const [bulkProdEuro, setBulkProdEuro] = useState("");
+  const [bulkPayMethod, setBulkPayMethod] = useState<PayMethod>("CASH");
   const [statementTxs, setStatementTxs] = useState<ParsedStatementTx[]>([]);
 
   const syncOrdersFromCloud = async (quiet = false) => {
@@ -2307,6 +2316,136 @@ export function MusafirKioskTab({
           ...vendorRows.map(v => v.vendor),
         ]));
 
+        const bulkReassignVendor = () => {
+          const toV = bulkToVendor.trim();
+          if (!toV) return;
+          const periodIds = new Set(reportOrders.map(o => o.id));
+          let changed = 0;
+          const nextOrders = orders.map(o => {
+            if (!periodIds.has(o.id)) return o;
+            let touched = false;
+            const nextItems = (o.items || []).map(it => {
+              const pMatch = products.find(p => p.id === it.productId);
+              const curV = it.vendor || pMatch?.vendor || "Unassigned";
+              if (bulkFromVendor === "__ALL__" || curV === bulkFromVendor) {
+                touched = true;
+                changed += 1;
+                return { ...it, vendor: toV };
+              }
+              return it;
+            });
+            if (!touched) return o;
+            const nextOrder = { ...o, items: nextItems };
+            syncOrderToCloud(nextOrder);
+            return nextOrder;
+          });
+          if (changed === 0) {
+            notify(bn ? "পরিবর্তন করার মতো কোনো লাইন পাওয়া যায়নি।" : "No matching lines found for that vendor.");
+            return;
+          }
+          save("musafir-kiosk-orders", nextOrders, setOrders);
+          log("BULK_VENDOR_REASSIGN", `${bulkFromVendor} -> ${toV} (${changed} lines, ${dateSuffix})`);
+          notify(bn ? `✓ ${changed}টি লাইন "${toV}" ভেন্ডরে স্থানান্তর হয়েছে।` : `✓ Reassigned ${changed} line(s) to "${toV}" across all tables.`);
+        };
+
+        const bulkScaleTotalSales = () => {
+          const targetCents = Math.round((Number(bulkTargetEuro) || 0) * 100);
+          if (targetCents <= 0 || !reportOrders.length) {
+            notify(bn ? "সঠিক মোট বিক্রয় পরিমাণ (€) লিখুন।" : "Enter a valid positive target total (€).");
+            return;
+          }
+          const periodIds = new Set(reportOrders.map(o => o.id));
+          const allLines: { orderId: string; idx: number; lineCents: number }[] = [];
+          reportOrders.forEach(o => {
+            (o.items || []).forEach((it, idx) => {
+              allLines.push({ orderId: o.id, idx, lineCents: Math.max(0, Number(it.lineTotalCents) || 0) });
+            });
+          });
+          const curGross = allLines.reduce((s, l) => s + l.lineCents, 0);
+          if (curGross <= 0 || allLines.length === 0) return;
+
+          // Proportional exact integer-cent allocation with remainder on last line
+          const newLineCents = new Map<string, number>();
+          let remaining = targetCents;
+          allLines.forEach((l, i) => {
+            const val = i === allLines.length - 1
+              ? Math.max(0, remaining)
+              : Math.max(0, Math.round((l.lineCents * targetCents) / curGross));
+            remaining -= val;
+            newLineCents.set(`${l.orderId}:${l.idx}`, val);
+          });
+
+          const nextOrders = orders.map(o => {
+            if (!periodIds.has(o.id)) return o;
+            const nextItems = (o.items || []).map((it, idx) => ({
+              ...it,
+              lineTotalCents: newLineCents.get(`${o.id}:${idx}`) ?? it.lineTotalCents,
+            }));
+            const nextSub = nextItems.reduce((s, it) => s + (Number(it.lineTotalCents) || 0), 0);
+            const nextOrder: KioskOrder = {
+              ...o,
+              items: nextItems,
+              subtotalCents: nextSub,
+              discountCents: 0,
+              totalCents: nextSub,
+            };
+            syncOrderToCloud(nextOrder);
+            return nextOrder;
+          });
+          save("musafir-kiosk-orders", nextOrders, setOrders);
+          setBulkTargetEuro("");
+          log("BULK_TOTAL_SCALED", `${dateSuffix}: ${formatEuroFromCents(curGross)} -> ${formatEuroFromCents(targetCents)}`);
+          notify(bn ? `✓ মোট বিক্রয় ${formatEuroFromCents(targetCents)}-এ সমন্বয় হয়েছে।` : `✓ Scaled period total to ${formatEuroFromCents(targetCents)} across all tables.`);
+        };
+
+        const addBulkSaleEntry = (e: FormEvent) => {
+          e.preventDefault();
+          const qty = Math.max(1, Math.round(Number(bulkProdQty) || 1));
+          const amountCents = Math.max(0, Math.round((Number(bulkProdEuro) || 0) * 100));
+          if (!bulkProdName.trim() || amountCents <= 0) {
+            notify(bn ? "পণ্যের নাম ও মোট বিক্রয় (€) লিখুন।" : "Enter product name and positive amount (€).");
+            return;
+          }
+          const targetDateStr = reportDate || todayKey;
+          const activeEvent = events.find(ev => ev.id === activeEventId) ?? events[0];
+          const isoDate = `${targetDateStr}T12:00:00.000Z`;
+          const key = `bulk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const ordNum = `BULK-${targetDateStr.replace(/-/g, "")}-${String(orders.length + 1).padStart(4, "0")}`;
+          const newOrder: KioskOrder = {
+            id: `ko-${Date.now()}`,
+            orderNumber: ordNum,
+            idempotencyKey: key,
+            eventId: activeEvent?.id || "kev-1",
+            eventName: activeEvent?.name || "Bulk Entry",
+            cashierName,
+            items: [{
+              productId: `bulk-${bulkProdName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+              name: bulkProdName.trim(),
+              qtyLabel: `${qty} ${bulkProdUnit}`,
+              quantity: qty,
+              lineTotalCents: amountCents,
+              vendor: bulkProdVendor.trim() || "RDX",
+            }],
+            subtotalCents: amountCents,
+            discountCents: 0,
+            taxCents: calculateTaxCents(amountCents, 700),
+            totalCents: amountCents,
+            paymentMethod: bulkPayMethod,
+            paymentStatus: "PAID",
+            notes: "Bulk sales summary entry",
+            createdOffline: !online,
+            createdAt: isoDate,
+          };
+          const nextOrders = [newOrder, ...orders];
+          save("musafir-kiosk-orders", nextOrders, setOrders);
+          syncOrderToCloud(newOrder);
+          log("BULK_SALE_ADDED", `${ordNum} ${bulkProdName.trim()} (${qty}${bulkProdUnit}) ${formatEuroFromCents(amountCents)} [${bulkProdVendor}]`);
+          setBulkProdName("");
+          setBulkProdQty("1");
+          setBulkProdEuro("");
+          notify(bn ? `✓ বাল্ক বিক্রি ${formatEuroFromCents(amountCents)} যোগ হয়েছে।` : `✓ Added bulk sale ${ordNum} (${formatEuroFromCents(amountCents)}).`);
+        };
+
         return (
           <section className="data-card" style={{ display: "grid", gap: 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
@@ -2385,6 +2524,58 @@ export function MusafirKioskTab({
               {netMatchesProducts
                 ? `✓ Reconciled: Products (${formatEuroFromCents(productTotalCents)}) − Discounts (${formatEuroFromCents(reportDiscountCents)}) = Revenue (${formatEuroFromCents(reportRevenueCents)})`
                 : `⚠ Check difference: Products (${formatEuroFromCents(productTotalCents)}) − Discounts (${formatEuroFromCents(reportDiscountCents)}) vs Revenue (${formatEuroFromCents(reportRevenueCents)}) — click "Sync Cloud" above to pull all orders from every tablet.`}
+            </div>
+
+            {/* Bulk Edit & Bulk Total Sales Adjustment Panel */}
+            <div style={{ background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 12, padding: 12, display: "grid", gap: 10 }}>
+              <h3 style={{ margin: 0, fontSize: "0.9rem", color: "#92400e" }}>
+                {bn ? "বাল্ক পরিবর্তন ও মোট বিক্রয় সমন্বয় (Bulk Edit)" : "Bulk Edit & Total Sales Adjustment"} {reportDate ? `(${reportDate})` : "(All Dates)"}
+              </h3>
+              <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))" }}>
+                {/* Bulk Vendor Reassign */}
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 5, alignItems: "center", background: "#fff", border: "1px solid #fde68a", borderRadius: 8, padding: "7px 8px", fontSize: "0.76rem" }}>
+                  <b>{bn ? "ভেন্ডর বদলান:" : "Vendor:"}</b>
+                  <select value={bulkFromVendor} onChange={e => setBulkFromVendor(e.target.value)} style={{ padding: "4px 6px", borderRadius: 6, border: "1px solid #d6cbb5", fontSize: "0.75rem" }}>
+                    <option value="__ALL__">All Vendors</option>
+                    {reportVendorOptions.map(vn => <option key={vn} value={vn}>{vn}</option>)}
+                  </select>
+                  <span>→</span>
+                  <input list="kiosk-product-vendors" value={bulkToVendor} onChange={e => setBulkToVendor(e.target.value)} placeholder="New vendor" style={{ width: 92, padding: "4px 6px", borderRadius: 6, border: "1px solid #d6cbb5", fontSize: "0.75rem" }} />
+                  <button type="button" className="button button-dark" style={{ padding: "4px 10px", fontSize: "0.72rem" }} onClick={bulkReassignVendor}>
+                    Apply All
+                  </button>
+                </div>
+                {/* Bulk Scale Total Sales */}
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 5, alignItems: "center", background: "#fff", border: "1px solid #fde68a", borderRadius: 8, padding: "7px 8px", fontSize: "0.76rem" }}>
+                  <b>{bn ? "মোট বিক্রি (€):" : "Set Total €:"}</b>
+                  <input type="number" min={0} step={0.5} value={bulkTargetEuro} onChange={e => setBulkTargetEuro(e.target.value)} placeholder={(reportRevenueCents / 100).toFixed(2)} style={{ width: 92, padding: "4px 6px", borderRadius: 6, border: "1px solid #d6cbb5", fontSize: "0.75rem", fontWeight: 700 }} />
+                  <button type="button" className="button button-dark" style={{ padding: "4px 10px", fontSize: "0.72rem", background: "#b45309" }} onClick={bulkScaleTotalSales}>
+                    Scale to Target
+                  </button>
+                </div>
+              </div>
+              {/* Quick Add Bulk Sale Entry */}
+              <form onSubmit={addBulkSaleEntry} style={{ display: "grid", gap: 5, gridTemplateColumns: "repeat(auto-fit, minmax(98px, 1fr))", alignItems: "center", background: "#fff", border: "1px solid #fde68a", borderRadius: 8, padding: "7px 8px" }}>
+                <input value={bulkProdName} onChange={e => setBulkProdName(e.target.value)} placeholder={bn ? "পণ্য যোগ করুন" : "+ Bulk product"} required style={{ padding: "5px 7px", borderRadius: 6, border: "1px solid #d6cbb5", fontSize: "0.75rem" }} />
+                <input list="kiosk-product-vendors" value={bulkProdVendor} onChange={e => setBulkProdVendor(e.target.value)} placeholder="Vendor" style={{ padding: "5px 7px", borderRadius: 6, border: "1px solid #d6cbb5", fontSize: "0.75rem" }} />
+                <div style={{ display: "flex", gap: 3 }}>
+                  <input type="number" min={1} value={bulkProdQty} onChange={e => setBulkProdQty(e.target.value)} placeholder="Qty" style={{ width: "60%", padding: "5px", borderRadius: 6, border: "1px solid #d6cbb5", fontSize: "0.75rem" }} />
+                  <select value={bulkProdUnit} onChange={e => setBulkProdUnit(e.target.value as "pcs" | "g")} style={{ width: "40%", padding: "5px 2px", borderRadius: 6, border: "1px solid #d6cbb5", fontSize: "0.72rem" }}>
+                    <option value="pcs">pcs</option>
+                    <option value="g">g</option>
+                  </select>
+                </div>
+                <input type="number" min={0} step={0.5} value={bulkProdEuro} onChange={e => setBulkProdEuro(e.target.value)} placeholder="Total €" required style={{ padding: "5px 7px", borderRadius: 6, border: "1px solid #d6cbb5", fontSize: "0.75rem", fontWeight: 700 }} />
+                <select value={bulkPayMethod} onChange={e => setBulkPayMethod(e.target.value as PayMethod)} style={{ padding: "5px 6px", borderRadius: 6, border: "1px solid #d6cbb5", fontSize: "0.74rem" }}>
+                  <option value="CASH">Cash</option>
+                  <option value="REVOLUT">Bank</option>
+                  <option value="PAYPAL_FF">PayPal</option>
+                  <option value="CARD">Card</option>
+                </select>
+                <button type="submit" className="button button-dark" style={{ padding: "5px 10px", fontSize: "0.74rem" }}>
+                  <Plus size={12} /> {bn ? "বাল্ক যোগ" : "Add Bulk Sale"}
+                </button>
+              </form>
             </div>
 
             <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 12, padding: 12, display: "grid", gap: 8 }}>
